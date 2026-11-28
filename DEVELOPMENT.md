@@ -1,0 +1,125 @@
+# Branch `nplanet` — photodyn for N planets (work in progress)
+
+Goal: extend photodyn from exactly two planets to N planets (2–8), each transiting or not, and integrate it
+into exoplanetpie (P. Vuylsteke) as a photodynamical module. Target scenarios:
+1. one transiting planet with TTVs plus one or more non-transiting perturbers;
+2. several transiting planets with TTVs;
+3. combinations of 1 and 2.
+
+## Status (version 2.0.dev)
+
+**Step 1 — N-planet core: done and tested.**
+- Planets: 2 to 8, each transiting (b) or non-transiting (cos i).
+- Node angles: the first planet is the reference (Omega = 0); every other planet has its own node parameter.
+  With exactly two planets it is still called `dOm`, so version-1 configurations, start files and MCMC
+  back-ends remain valid; with more planets the names are `dOm_<planet>`.
+- Hill stability is checked for every pair of neighbouring planets (sorted by period).
+- Derived output per neighbouring pair: mean period ratio, Delta Omega and mutual inclination (`pairs` in
+  results.json; the version-1 fields `dOm`, `i_mut`, `period_ratio_mean` are kept for two planets).
+
+Tests:
+- Regression, two planets: identical log-posterior to version 1.1 for synthetic example 1 (325.60), synthetic
+  example 3 (-7048.98) and TOI-3686 (-80479.68).
+- Three planets (`examples_nplanet/example_3p_2tr1nt`: b and c transiting near 2:1, d non-transiting outside
+  c; mid-times of b and c, RVs): the global prefit (15 free parameters, 250 generations, ~10 min with 4
+  processes) finds the true solution, including the mass and period of the non-transiting planet:
+
+  | | truth | prefit + ML |
+  |---|---|---|
+  | m_b | 12.0 M_E | 11.8 M_E |
+  | m_c | 25.0 M_E | 25.1 M_E |
+  | m_d (non-transiting) | 0.350 M_J | 0.348 M_J |
+  | P_d (osculating) | 20.700 d | 20.6997 d |
+
+  The other polished candidates had totals above 2600 (best 116.4), so the solution is unique.
+  A maximum-likelihood fit started from perturbed values (masses 20-40% off) instead ended in a wrong mode
+  (ln p 12.7 against 486 at the truth): with several interacting planets the global prefit is essential.
+- The node angles stay at their starting value 0 in ttv mode (weakly constrained by timings alone).
+
+**Step 2 — search for a non-transiting perturber with unknown period: tool done, test in progress.**
+
+`perturber_search.py config.json --perturber c [--refine 3]`
+1. fits a linear ephemeris to the mid-times of the transiting planet and finds the TTV super-period S in a
+   periodogram of the O-C (`oc_periodogram.png`);
+2. lists candidate periods for the perturber: for an a:b resonance S = 1/|a/P' - b/P|, which gives two
+   candidates (wide and narrow of resonance) per resonance and side (perturber outside or inside); default
+   resonances 2:1, 3:2, 4:3, 5:4, 3:1, 5:3; the period window of each candidate follows from the frequency
+   resolution 1/T of the data;
+3. screens every candidate with a short prefit (the core's own global search, period of the perturber
+   restricted to the window), ranks them, flags solutions with an eccentricity near the edge of the search box
+   ("e at bound"), and refines the best K candidates with a full prefit (`--refine K`, in parallel;
+   `--refine-only` reuses an earlier screening);
+4. writes `perturber_search.md` / `.json` and `best_start.json` (start file for the maximum-likelihood fit).
+
+The period of the perturber in the configuration is ignored; its cos i must exclude transits for all
+candidates. RVs help: they break the mass-eccentricity degeneracy of the perturber.
+
+Test `examples_nplanet/example_2p_hidden` (scenario 1): planet b transits (P = 3.5 d, 90 mid-times over 891 d,
+TTV half-amplitude 52 min), planet c does not (truth P = 5.310 d, 0.12 M_J, near 3:2 outside b), 30 RVs; the
+configuration gives no period for c.
+- Super-period found: S = 135.5 d -> 24 candidate periods.
+- Screening (popsize 10, 60 generations; ~80 s per candidate on one CPU): the true candidate ranks first,
+  3:2 outer (wide) at P' = 5.307 d, total 315.6; next 2:1 outer (wide) 424.1 and 3:1 inner (narrow) 434.5.
+  Many wrong candidates only fit with e = 0.4-0.45, at the edge of the search box.
+- The screening does not fully converge (best candidate: 0.058 M_J and e = 0.13 against the true 0.12 M_J and
+  0.02; total 316 where about 120 is expected): the short search stalls in the mass-eccentricity degeneracy.
+  Hence the refinement step.
+- Refinement (full prefit, popsize 15, 200 generations) of the three best candidates confirms the ranking:
+  3:2 outer at P' = 5.3097 d, total 164.2; next 3:1 inner 413.5 and 2:1 outer 427.4 (both "e at bound").
+  The period and the resonance of the hidden perturber are found correctly.
+- The mass is not yet recovered: the maximum-likelihood fit from the best candidate ends at ln p = 386.5,
+  against 407.3 for the true parameters (m_c 0.093 against 0.12 M_J; e_b 0.11 against 0.02).
+
+**Key finding: the TTVs depend strongly on the orbital orientation of the non-transiting perturber.**
+- In the prefit the geometry was fixed at the configured values (cos i_c = 0.25, Delta Omega = 0). With those,
+  the prefit objective at the true parameters is 1.0e6; with the true cos i_c = 0.186 and Delta Omega = 2 deg
+  it is 110.7, better than the solution found (164.2). The search was looking with the wrong geometry.
+- Sensitivity of the transit times of b (max over 900 d): cos i_c 0.186 -> 0.190 (0.25 deg in i): 5.9 min;
+  -> 0.250 (3.8 deg): 110 min; Delta Omega 2.0 -> 2.5 deg: 37 min; -> 0 deg: 165 min. Not numerical (the
+  same with a 5x smaller TTVFast step), and not a shift along the orbit (0.5 deg in longitude: 2.4 min).
+- Confirmed with an independent N-body code: REBOUND (IAS15, same Jacobi elements, observer along +z) gives
+  36.7 min for Delta Omega 2.0 -> 2.5 deg, against 36.9 min with TTVFast. The effect is physical.
+  (TTVFast and REBOUND transit times drift apart by 14.6 min over 900 d, linearly: a slightly different
+  period convention, absorbed by the period parameter in a fit.)
+- Change in the prefit: cos i and the node of non-transiting planets are now free by default
+  (search.free_nontransiting_geometry = true). The objective then ranks the truth correctly (110.7 < 164.2).
+- But the larger search space is harder: a full refinement with 12 free parameters (Delta Omega over
+  -180..180 deg, cos i over its full range) ended at 274.4, with unrealistic eccentricities (0.27).
+
+## Open problem and options (step 2b)
+
+The prefit must search the perturber geometry without making the search space unmanageable. Options:
+1. Physically motivated bounds: compact systems have small mutual inclinations. Restrict the perturber to a
+   mutual inclination of at most ~15 deg relative to the transiting planet (bounds on cos i and Delta Omega,
+   or a parameterisation in mutual inclination and its node angle). The no-transit condition sets the lower
+   limit of the mutual inclination.
+2. Staged search: a coarse grid over (cos i, Delta Omega) of the perturber; per grid point a fast prefit with
+   that geometry fixed; then a full prefit around the best grid points.
+3. More generations and several seeds per candidate (simple, but expensive with 12+ dimensions).
+4. Use RVs more strongly (they constrain the perturber mass independently of the geometry, through m sin i).
+
+**Steps 3-4 — exoplanetpie integration: first version (folder `exoplanetpie/`).**
+- `photodyn_adapters.py`: exoplanetpie mid-time XML (only `ok = True`; error = mean of the lower and upper
+  error), planet CSV (period, impact parameter from inclination and a/R*), configuration for 2-8 planets.
+  Round trip: a configuration built from exoplanetpie-format files gives the same ln p as the original
+  synthetic configuration (407.33).
+- `PhotoDyn.py`: PySide6 module (MDI sub-window) with star, planet table, RVs, run settings; runs photodyn as a
+  separate process (check, prefit + ML, perturber search) with a live log and output viewer. Tested offscreen,
+  also inside a mock main window with the menu code of the patch.
+- `ExoPlanetPie_photodyn.patch`: import, menu item in DashBoard, `PhotoDyn_Open`.
+- Not yet: photodyn mode (light curves) and MCMC on the window; test inside the full exoplanetpie.
+
+## Next steps
+
+2. Finish the perturber search (step 2b above), then test on Kepler-88 (b transiting, c non-transiting;
+   published solution by Nesvorny et al. 2013) with the mid-times from exoplanetpie.
+3. Adapters for exoplanetpie data: mid-times XML (transit_midtime with asymmetric errors), planet CSV
+   (ephemeris, inclination, a/R*, Rp/R*), stellar mass and radius (to be added to the NASA query), light curves.
+4. PySide6 module "Photodynamics" in exoplanetpie (MDI sub-window; core run as a separate process).
+5. GUI of photodyn itself for N planets (the current GUI shows two planet columns), documentation.
+
+## Running the 3-planet example
+
+    python make_nplanet_example.py                     # regenerates examples_nplanet/
+    cd examples_nplanet/example_3p_2tr1nt
+    python ../../photodyn2p.py config.json --start-json truth_start.json --eval-only   # ln p = 486.40

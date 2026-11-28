@@ -1,0 +1,42 @@
+--- env_exoplanet-main/ExoPlanetPie.py	2026-10-07 17:16:14.000000000 +0000
++++ patched/ExoPlanetPie.py	2026-11-28 12:08:58.483087835 +0000
+@@ -14,6 +14,8 @@
+ from Console import Console
+ from DashBoard import DashBoard
+ from TTV import TTV
++from PhotoDyn import PhotoDyn
++from PySide6.QtGui import QAction
+ from PrepareData import PrepareData
+ from Download_NASA import Download_NASA
+ from FindTransits import FindTransits
+@@ -72,6 +74,10 @@
+       self.ui.actionCascade_Windows.triggered.connect (self.actionCascade)
+       self.ui.actionAbout.triggered.connect (self.About_Open)
+       self.ui.actionDashBoard.triggered.connect (self.DashBoard_Open)
++      # photodynamical fits with photodyn (2-8 planets)
++      self.actionPhotoDyn = QAction("Photodynamics (photodyn)", self)
++      self.actionPhotoDyn.triggered.connect(self.PhotoDyn_Open)
++      self.ui.menuDashBoard.addAction(self.actionPhotoDyn)
+                     
+       #initialisatiewaardes    
+       try:
+@@ -324,6 +330,19 @@
+            
+          sub_download_nasa.showMaximized()
+ 
++   def PhotoDyn_Open(self):
++      try:
++         self.w_photodyn.showMaximized()
++         self.w_photodyn.raise_()
++         self.w_photodyn.setFocus()
++      except:
++         sub_photodyn = QMdiSubWindow()
++         self.w_photodyn = PhotoDyn(self)
++         self.w_photodyn.Initialiseer()
++         sub_photodyn.setWidget(self.w_photodyn)
++         self.mdi.addSubWindow(sub_photodyn)
++         sub_photodyn.showMaximized()
++
+    def TTV_Open(self):      
+       try:
+          self.w_ttv.showMaximized()

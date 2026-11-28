@@ -46,7 +46,8 @@ try:
 except ImportError as e:
     raise SystemExit("ttvfast is required: pip install ttvfast\n" + str(e)) from e
 
-VERSION = "1.1 (31 Oct 2026)"
+VERSION = "2.0.dev (N planets)"
+MAX_PLANETS = 8
 
 # ===========================================================================
 # Constanten
@@ -128,11 +129,11 @@ def load_config(path):
     with open(path) as fh:
         user = json.load(fh)
     cfg = merge(DEFAULT_CONFIG, user)
-    if len(cfg["planets"]) != 2:
-        raise SystemExit("the configuration must contain exactly two planets")
+    if not 2 <= len(cfg["planets"]) <= MAX_PLANETS:
+        raise SystemExit(f"the configuration must contain 2 to {MAX_PLANETS} planets")
     cfg["planets"] = [merge(DEFAULT_PLANET, p) for p in cfg["planets"]]
     names = [p["name"] for p in cfg["planets"]]
-    if len(set(names)) != 2 or not all(n.isidentifier() for n in names):
+    if len(set(names)) != len(names) or not all(n.isidentifier() for n in names):
         raise SystemExit(f"planet names must be different and simple (letters/digits): {names}")
     if not any(p["transiting"] for p in cfg["planets"]):
         raise SystemExit("at least one planet must transit")
@@ -190,6 +191,12 @@ def mean_anomaly_at_start(T0, P, t_start, e, w_deg):
     E_tr = 2.0 * np.arctan2(np.sqrt(1 - e) * np.sin(f_tr / 2), np.sqrt(1 + e) * np.cos(f_tr / 2))
     M_tr = E_tr - e * np.sin(E_tr)
     return float(np.degrees(M_tr - 2.0 * np.pi * (T0 - t_start) / P) % 360.0)
+
+
+def dom_name(tags, tag):
+    """Name of the node parameter of planet `tag` (the first planet is the reference, Omega = 0).
+    With two planets it is 'dOm' (compatible with version 1); with more planets 'dOm_<tag>'."""
+    return "dOm" if len(tags) == 2 else "dOm_" + tag
 
 
 def hill_ok(m1, m2, a1, a2, mstar):
@@ -343,7 +350,7 @@ def run_ttvfast(dyn, tags, t_start, t_end, dt, rv_times=None, rstar=None):
     pl = []
     for k, tag in enumerate(tags):
         pl.append(Planet(mass=dyn["mp_" + tag], period=dyn["P_" + tag], eccentricity=dyn["e_" + tag],
-                         inclination=dyn["i_" + tag], longnode=0.0 if k == 0 else dyn["dOm"],
+                         inclination=dyn["i_" + tag], longnode=0.0 if k == 0 else dyn["dOm_" + tag],
                          argument=dyn["w_" + tag] % 360.0,
                          mean_anomaly=mean_anomaly_at_start(dyn["T0_" + tag], dyn["P_" + tag], t_start,
                                                             dyn["e_" + tag], dyn["w_" + tag])))
@@ -576,8 +583,7 @@ class Problem:
             x0 = float(np.clip(x0, lo + 1e-6 * (hi - lo), hi - 1e-6 * (hi - lo)))
             spec.append((n, float(lo), float(hi), x0, typ, dyn))
 
-        both_tr = all(p["transiting"] for p in self.planets)
-        dOm_b = cfg["dOm_bounds"] or ([-45.0, 45.0] if both_tr else [-180.0, 180.0])
+        ref_tr = self.planets[0]["transiting"]
         for p in self.planets:
             tag, unit = p["name"], MASS_UNITS[p["mass_unit"]]
             mb = p["mass_bounds"] or ([0.1, 3000.0] if p["mass_unit"] == "Mearth" else [3e-4, 10.0])
@@ -596,7 +602,10 @@ class Problem:
                 add("b_" + tag, 0.0 if tag == self.ref_tag else -bm, bm, p["b"], 0.01, True)
             else:
                 add("cosi_" + tag, -1.0, 1.0, p["cosi"], 0.005, True)
-        add("dOm", dOm_b[0], dOm_b[1], 0.0, 0.5, True)
+        for p in self.planets[1:]:            # node of every planet relative to the first one (Omega = 0)
+            both_tr = ref_tr and p["transiting"]
+            dOm_b = cfg["dOm_bounds"] or ([-45.0, 45.0] if both_tr else [-180.0, 180.0])
+            add(dom_name(self.tags, p["name"]), dOm_b[0], dOm_b[1], 0.0, 0.5, True)
         add("mstar", max(0.05, ms0 - 6 * ss0), ms0 + 6 * ss0, ms0, None, True)
         add("rstar", max(0.05, rs0 - 6 * sr0), rs0 + 6 * sr0, rs0, None, True)
         if self.tt_jitter and self.tt:
@@ -684,7 +693,11 @@ class Problem:
     def derive(self, x):
         p = dict(zip(self.names, x))
         ms, rs = p["mstar"], p["rstar"]
-        d = dict(mstar=ms, rstar=rs, dOm=p["dOm"])
+        d = dict(mstar=ms, rstar=rs, **{"dOm_" + self.tags[0]: 0.0})
+        for tag in self.tags[1:]:
+            d["dOm_" + tag] = p[dom_name(self.tags, tag)]
+        if len(self.tags) == 2:
+            d["dOm"] = d["dOm_" + self.tags[1]]
         for tag in self.tags:
             d["mp_" + tag] = 10 ** p["log_q_" + tag] * ms
             d["P_" + tag] = p["P_" + tag]
@@ -706,12 +719,13 @@ class Problem:
     def lnprior(self, x, p, d):
         if np.any(x < self.lo) or np.any(x > self.hi):
             return -np.inf
-        t1, t2 = self.tags
-        if d["e_" + t1] >= self.ecc_max or d["e_" + t2] >= self.ecc_max:
+        if any(d["e_" + t] >= self.ecc_max for t in self.tags):
             return -np.inf
-        if not hill_ok(d["mp_" + t1], d["mp_" + t2], a_au(d["P_" + t1], d["mstar"], d["mp_" + t1]),
-                       a_au(d["P_" + t2], d["mstar"], d["mp_" + t2]), d["mstar"]):
-            return -np.inf
+        by_P = sorted(self.tags, key=lambda t: d["P_" + t])      # neighbouring pairs in period
+        for t1, t2 in zip(by_P[:-1], by_P[1:]):
+            if not hill_ok(d["mp_" + t1], d["mp_" + t2], a_au(d["P_" + t1], d["mstar"], d["mp_" + t1]),
+                           a_au(d["P_" + t2], d["mstar"], d["mp_" + t2]), d["mstar"]):
+                return -np.inf
         for pl in self.planets:
             if not pl["transiting"] and pl["forbid_transit"] and abs(d["bconj_" + pl["name"]]) < 1.0:
                 return -np.inf
@@ -938,8 +952,16 @@ class Prefit:
                 self.free.append(prob.idx(n + tag))
         if sc.get("free_geometry", False):
             self.free += [i for i, n in enumerate(prob.names)
-                          if n.startswith(("b_", "cosi_")) or n in ("dOm", "mstar", "rstar")]
-        self.free = np.array(self.free)
+                          if n.startswith(("b_", "cosi_", "dOm")) or n in ("mstar", "rstar")]
+        elif sc.get("free_nontransiting_geometry", True):
+            # cos i and the node of a non-transiting planet are not known from transits, and the TTVs of the
+            # other planets can depend strongly on them: search them (version 2)
+            for p in prob.planets:
+                if not p["transiting"]:
+                    self.free.append(prob.idx("cosi_" + p["name"]))
+                    if p["name"] != prob.tags[0]:
+                        self.free.append(prob.idx(dom_name(prob.tags, p["name"])))
+        self.free = np.array(sorted(set(self.free), key=self.free.index) if self.free else [], int)
         self.names = [prob.names[i] for i in self.free]
         x0 = prob.x0.copy()
         for i, n in zip(self.free, self.names):
@@ -990,7 +1012,8 @@ class Prefit:
             if p.get("segment_times"):
                 self.load_segment_times(p["name"], resolve(cfg, p["segment_times"]), p)
         print(f"Prefit: {len(self.free)} free parameters ({', '.join(self.names)}); fixed: b/cos i, dOm, M*, R*"
-              f"{' (except with free_geometry)' if sc.get('free_geometry') else ''}")
+              f"{' (except with free_geometry)' if sc.get('free_geometry') else ''}"
+              f"{'; free: cos i and node of non-transiting planets' if (not sc.get('free_geometry') and sc.get('free_nontransiting_geometry', True) and any(not p['transiting'] for p in prob.planets)) else ''}")
         for tag, d in self.tt.items():
             Pl, Tl = d["lin"]
             chi = float(np.sum(((d["t"] - (Tl + d["n"] * Pl)) / d["s"]) ** 2))
@@ -1609,8 +1632,7 @@ def derived(prob, x, ev=None):
     p, d, shape = prob.derive(x)
     if ev is None:
         ev = prob.events(x, d)
-    out = dict(mstar=d["mstar"], rstar=d["rstar"], dOm=d["dOm"],
-               i_mut=mutual_inclination(d["i_" + prob.tags[0]], d["i_" + prob.tags[1]], d["dOm"]))
+    out = dict(mstar=d["mstar"], rstar=d["rstar"])
     for pl in prob.planets:
         tag, unit = pl["name"], pl["mass_unit"]
         r = dict(mass=d["mp_" + tag] / MASS_UNITS[unit], mass_unit=unit, q=d["mp_" + tag] / d["mstar"],
@@ -1640,9 +1662,21 @@ def derived(prob, x, ev=None):
             if len(ct) > 1:
                 r["P_mean_conj"] = float(np.polyfit(np.arange(len(ct)), ct, 1)[0])
         out[tag] = r
-    t1, t2 = prob.tags
-    out["period_ratio_mean"] = (out[t2].get("P_mean") or out[t2].get("P_mean_conj") or out[t2]["P_osc"]) / \
-                               (out[t1].get("P_mean") or out[t1].get("P_mean_conj") or out[t1]["P_osc"])
+    def pmean(t):
+        return out[t].get("P_mean") or out[t].get("P_mean_conj") or out[t]["P_osc"]
+
+    for t in prob.tags[1:]:
+        out[t]["dOm"] = d["dOm_" + t]                  # node relative to the first planet
+    by_P = sorted(prob.tags, key=pmean)
+    out["pairs"] = [dict(inner=t1, outer=t2, period_ratio_mean=pmean(t2) / pmean(t1),
+                         dOm=d["dOm_" + t2] - d["dOm_" + t1],
+                         i_mut=mutual_inclination(d["i_" + t1], d["i_" + t2], d["dOm_" + t2] - d["dOm_" + t1]))
+                    for t1, t2 in zip(by_P[:-1], by_P[1:])]
+    if len(prob.tags) == 2:                            # fields of version 1
+        t1, t2 = prob.tags
+        out["dOm"] = d["dOm"]
+        out["i_mut"] = mutual_inclination(d["i_" + t1], d["i_" + t2], d["dOm"])
+        out["period_ratio_mean"] = pmean(t2) / pmean(t1)
     return out
 
 
@@ -1719,8 +1753,9 @@ def fmt_summary(prob, x, lnp, der, post=None, diag=None):
             L.append(f"  mid-times: n = {m['n']}, rms = {m['rms_min']:.2f} min, max = {m['max_abs_min']:.1f} min, "
                      f"chi2 = {m['chi2']:.1f}")
         L.append("")
-    L.append(f"dOmega = {der['dOm']:.2f} deg   mutual inclination = {der['i_mut']:.2f} deg   "
-             f"period ratio (mean) = {der['period_ratio_mean']:.5f}")
+    for pr in der["pairs"]:
+        L.append(f"{pr['inner']}-{pr['outer']}: period ratio (mean) = {pr['period_ratio_mean']:.5f}   "
+                 f"dOmega = {pr['dOm']:.2f} deg   mutual inclination = {pr['i_mut']:.2f} deg")
     if diag:
         L += ["", f"MCMC: {diag['nwalkers']} walkers x {diag['steps']} steps, acceptance {diag['acceptance']:.3f}, "
                   f"tau_max {diag['tau_max']:.0f}, burn {diag['burn']}, converged = {diag['converged']}"]

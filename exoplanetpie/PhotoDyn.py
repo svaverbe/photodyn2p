@@ -1,0 +1,377 @@
+"""
+PhotoDyn.py - exoplanetpie module for photodynamical / TTV fits of 2-8 planets with photodyn (version 2).
+
+Opened as an MDI sub-window from the main window (see PhotoDyn_Open in ExoPlanetPie.py). The user
+  * enters the star and the planets: transiting planets with their exoplanetpie mid-time XML files, and
+    non-transiting perturbers (with a period guess, or with 'search P' to let perturber_search.py find it);
+  * writes a photodyn configuration (photodyn_adapters.build_config) in a work folder;
+  * runs photodyn as a separate process (check of ln p at the start, prefit + maximum likelihood, or the
+    perturber search) with a live log, and views the output files.
+The computational core is photodyn (github.com/svaverbe/photodyn2p, branch nplanet); its location is set on
+this window (photodyn folder) and remembered with QSettings.
+"""
+import json
+import os
+import sys
+
+from PySide6.QtCore import QProcess, QSettings, Qt
+from PySide6.QtGui import QPixmap
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox,
+                               QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QMessageBox,
+                               QPlainTextEdit, QPushButton, QSpinBox, QSplitter, QTableWidget, QTableWidgetItem,
+                               QVBoxLayout, QWidget)
+
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import photodyn_adapters as A  # noqa: E402
+
+COLS = ["Name", "Transiting", "P [d]", "Mid-times (XML)", "Mass unit", "Mass min", "Mass max", "b / cos i",
+        "Search P"]
+
+
+class PhotoDyn(QWidget):
+    def __init__(self, ouder=None):
+        super().__init__()
+        self.ouder = ouder
+        self.ini = getattr(ouder, "ini", None)
+        self.proc = None
+        self.settings = QSettings("exoplanetpie", "PhotoDyn")
+
+    # ------------------------------------------------------------------------------------------------ UI
+    def Initialiseer(self):
+        self.setWindowTitle("Photodynamics (photodyn)")
+        left = QVBoxLayout()
+
+        g = QGroupBox("System and star")
+        f = QFormLayout(g)
+        self.name = QLineEdit("New system")
+        f.addRow("System name", self.name)
+        self.mstar, self.mstar_s = self._dbl(1.0, 0.05, 50, 3), self._dbl(0.05, 0.0, 5, 3)
+        self.rstar, self.rstar_s = self._dbl(1.0, 0.05, 200, 3), self._dbl(0.03, 0.0, 20, 3)
+        f.addRow("M* [Msun]  (mean, sigma)", self._row(self.mstar, self.mstar_s))
+        f.addRow("R* [Rsun]  (mean, sigma)", self._row(self.rstar, self.rstar_s))
+        left.addWidget(g)
+
+        g = QGroupBox("Planets (2-8; the first is the reference planet)")
+        v = QVBoxLayout(g)
+        self.table = QTableWidget(0, len(COLS))
+        self.table.setHorizontalHeaderLabels(COLS)
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
+        v.addWidget(self.table)
+        b = QHBoxLayout()
+        for text, slot in (("Add planet from exoplanetpie...", self.add_from_csv),
+                           ("Add transiting planet", lambda: self.add_row(transiting=True)),
+                           ("Add non-transiting perturber", lambda: self.add_row(transiting=False)),
+                           ("Mid-times XML...", self.browse_xml), ("Remove", self.remove_row)):
+            btn = QPushButton(text)
+            btn.clicked.connect(slot)
+            b.addWidget(btn)
+        v.addLayout(b)
+        left.addWidget(g)
+
+        g = QGroupBox("Data and run settings")
+        f = QFormLayout(g)
+        self.rv = QLineEdit()
+        f.addRow("RV file (optional)", self._browse_row(self.rv, "RV file", "Data (*.dat *.txt *.csv);;All (*)"))
+        self.rv_jit = self._dbl(5.0, 0.0, 500, 1)
+        f.addRow("RV jitter in the search [m/s]", self.rv_jit)
+        self.floor = self._dbl(1.0, 0.0, 30, 2)
+        f.addRow("Mid-time error floor [min]", self.floor)
+        self.gens = QSpinBox(); self.gens.setRange(10, 5000); self.gens.setValue(200)
+        f.addRow("Prefit generations", self.gens)
+        self.nproc = QSpinBox(); self.nproc.setRange(1, 128); self.nproc.setValue(max(1, (os.cpu_count() or 2) - 1))
+        f.addRow("Processes", self.nproc)
+        self.workdir = QLineEdit(self._default_workdir())
+        f.addRow("Work folder", self._browse_row(self.workdir, "Work folder", None, folder=True))
+        self.core = QLineEdit(self.settings.value("photodyn_folder", ""))
+        f.addRow("photodyn folder", self._browse_row(self.core, "Folder with photodyn2p.py", None, folder=True))
+        left.addWidget(g)
+
+        b = QHBoxLayout()
+        self.buttons = []
+        for text, slot in (("Write configuration", self.write_config), ("Check ln p", self.run_check),
+                           ("Prefit + ML", self.run_fit), ("Perturber search", self.run_search)):
+            btn = QPushButton(text)
+            btn.clicked.connect(slot)
+            b.addWidget(btn)
+            self.buttons.append(btn)
+        self.stop_btn = QPushButton("Stop")
+        self.stop_btn.setEnabled(False)
+        self.stop_btn.clicked.connect(self.stop)
+        b.addWidget(self.stop_btn)
+        left.addLayout(b)
+        self.status = QLabel("not started")
+        left.addWidget(self.status)
+
+        right = QVBoxLayout()
+        self.log = QPlainTextEdit()
+        self.log.setReadOnly(True)
+        self.log.setStyleSheet("font-family: Consolas, 'DejaVu Sans Mono', monospace; font-size: 9pt;")
+        right.addWidget(QLabel("Log"))
+        right.addWidget(self.log, 3)
+        right.addWidget(QLabel("Output files"))
+        self.files = QListWidget()
+        self.files.currentTextChanged.connect(self.show_file)
+        right.addWidget(self.files, 1)
+        self.preview = QLabel()
+        self.preview.setAlignment(Qt.AlignCenter)
+        self.preview.setMinimumHeight(220)
+        right.addWidget(self.preview, 3)
+
+        lw, rw = QWidget(), QWidget()
+        lw.setLayout(left)
+        rw.setLayout(right)
+        sp = QSplitter()
+        sp.addWidget(lw)
+        sp.addWidget(rw)
+        sp.setSizes([650, 550])
+        lay = QVBoxLayout(self)
+        lay.addWidget(sp)
+
+    def _dbl(self, val, lo, hi, dec):
+        w = QDoubleSpinBox()
+        w.setRange(lo, hi); w.setDecimals(dec); w.setValue(val); w.setSingleStep(10 ** -dec * 10)
+        return w
+
+    def _row(self, *ws):
+        h = QHBoxLayout()
+        for w in ws:
+            h.addWidget(w)
+        box = QWidget()
+        box.setLayout(h)
+        h.setContentsMargins(0, 0, 0, 0)
+        return box
+
+    def _browse_row(self, edit, title, filt, folder=False):
+        btn = QPushButton("...")
+        btn.setFixedWidth(32)
+
+        def pick():
+            start = edit.text() or os.getcwd()
+            if folder:
+                p = QFileDialog.getExistingDirectory(self, title, start, QFileDialog.DontUseNativeDialog)
+            else:
+                p, _ = QFileDialog.getOpenFileName(self, title, os.path.dirname(start), filt,
+                                                   options=QFileDialog.DontUseNativeDialog)
+            if p:
+                edit.setText(p)
+        btn.clicked.connect(pick)
+        return self._row(edit, btn)
+
+    def _default_workdir(self):
+        base = getattr(self.ini, "ttvfitterFolder", "") or os.path.expanduser("~")
+        return os.path.join(base, "photodyn")
+
+    # --------------------------------------------------------------------------------------------- planets
+    def add_row(self, transiting=True, name="", P=0.0, xml="", unit=None, mlo=None, mhi=None, geo=None):
+        if self.table.rowCount() >= 8:
+            QMessageBox.warning(self, "Photodynamics", "photodyn supports at most 8 planets.")
+            return
+        r = self.table.rowCount()
+        self.table.insertRow(r)
+        unit = unit or ("Mearth" if transiting else "Mjup")
+        self.table.setItem(r, 0, QTableWidgetItem(name or ("b" if r == 0 else chr(ord("b") + r))))
+        cb = QCheckBox(); cb.setChecked(transiting)
+        self.table.setCellWidget(r, 1, cb)
+        self.table.setItem(r, 2, QTableWidgetItem(f"{P:.6f}" if P else ""))
+        self.table.setItem(r, 3, QTableWidgetItem(xml))
+        uc = QComboBox(); uc.addItems(["Mearth", "Mjup"]); uc.setCurrentText(unit)
+        self.table.setCellWidget(r, 4, uc)
+        lo, hi = (0.5, 300.0) if unit == "Mearth" else (0.003, 5.0)
+        self.table.setItem(r, 5, QTableWidgetItem(str(mlo if mlo is not None else lo)))
+        self.table.setItem(r, 6, QTableWidgetItem(str(mhi if mhi is not None else hi)))
+        self.table.setItem(r, 7, QTableWidgetItem(str(geo if geo is not None else (0.3 if transiting else 0.25))))
+        sp = QCheckBox(); sp.setChecked(False); sp.setEnabled(not transiting)
+        self.table.setCellWidget(r, 8, sp)
+        cb.toggled.connect(lambda on, s=sp: (s.setEnabled(not on), s.setChecked(False) if on else None))
+
+    def add_from_csv(self):
+        start = os.path.join(os.path.dirname(os.path.abspath(sys.argv[0] or ".")), "planets")
+        p, _ = QFileDialog.getOpenFileName(self, "exoplanetpie planet file", start, "Planet (*.csv)",
+                                           options=QFileDialog.DontUseNativeDialog)
+        if not p:
+            return
+        try:
+            d = A.read_epp_planet(p)
+        except Exception as e:
+            QMessageBox.warning(self, "Photodynamics", f"Could not read {p}:\n{e}")
+            return
+        xml = ""
+        mt = getattr(self.ini, "midtimesFolder", "")
+        folder = os.path.join(mt, f"{d['name']}_midtimes") if mt else ""
+        if folder and os.path.isdir(folder):
+            xs = sorted(f for f in os.listdir(folder) if f.lower().endswith(".xml"))
+            if len(xs) == 1:
+                xml = os.path.join(folder, xs[0])
+        self.add_row(True, d["name"], d["P"], xml, geo=d.get("b", 0.3))
+        if self.table.rowCount() == 1:
+            self.name.setText(d["name"].rsplit(" ", 1)[0])
+
+    def browse_xml(self):
+        r = self.table.currentRow()
+        if r < 0:
+            QMessageBox.information(self, "Photodynamics", "Select a planet row first.")
+            return
+        name = self.table.item(r, 0).text()
+        mt = getattr(self.ini, "midtimesFolder", "") or os.getcwd()
+        start = os.path.join(mt, f"{name}_midtimes")
+        p, _ = QFileDialog.getOpenFileName(self, f"Mid-times of {name}", start if os.path.isdir(start) else mt,
+                                           "exoplanetpie mid-times (*.xml);;All (*)",
+                                           options=QFileDialog.DontUseNativeDialog)
+        if p:
+            self.table.setItem(r, 3, QTableWidgetItem(p))
+
+    def remove_row(self):
+        r = self.table.currentRow()
+        if r >= 0:
+            self.table.removeRow(r)
+
+    def planets(self):
+        out = []
+        for r in range(self.table.rowCount()):
+            tr = self.table.cellWidget(r, 1).isChecked()
+            txt = lambda c: (self.table.item(r, c).text().strip() if self.table.item(r, c) else "")  # noqa: E731
+            P = float(txt(2) or 0)
+            geo = float(txt(7) or (0.3 if tr else 0.25))
+            p = dict(name=txt(0) or f"p{r}", transiting=tr, P=P, mass_unit=self.table.cellWidget(r, 4).currentText(),
+                     mass_bounds=[float(txt(5)), float(txt(6))], search=self.table.cellWidget(r, 8).isChecked())
+            if tr:
+                p.update(b=geo, midtimes_xml=txt(3) or None)
+            else:
+                p["cosi"] = geo
+            out.append(p)
+        return out
+
+    # ------------------------------------------------------------------------------------------- actions
+    def write_config(self, quiet=False):
+        pls = self.planets()
+        if not 2 <= len(pls) <= 8:
+            QMessageBox.warning(self, "Photodynamics", "Enter 2 to 8 planets.")
+            return None
+        for p in pls:
+            if p["P"] <= 0 and not p.get("search"):
+                QMessageBox.warning(self, "Photodynamics", f"Planet {p['name']}: give a period or tick 'Search P'.")
+                return None
+        for p in pls:                      # placeholder period for a perturber whose period will be searched
+            if p["P"] <= 0:
+                p["P"] = 1.0
+        system = dict(name=self.name.text(), star=dict(mstar=[self.mstar.value(), self.mstar_s.value()],
+                                                       rstar=[self.rstar.value(), self.rstar_s.value()]),
+                      planets=pls, floor_min=self.floor.value(), rv_file=self.rv.text().strip() or None,
+                      rv_jitter=self.rv_jit.value(), search=dict(maxiter=self.gens.value()))
+        wd = self.workdir.text().strip()
+        try:
+            cfg, path = A.build_config(system, wd)
+        except Exception as e:
+            QMessageBox.warning(self, "Photodynamics", f"Could not write the configuration:\n{e}")
+            return None
+        self.cfg_path, self.cfg = path, cfg
+        if not quiet:
+            self.log.appendPlainText(f"configuration written: {path}")
+        return path
+
+    def _core(self, script):
+        folder = self.core.text().strip()
+        path = os.path.join(folder, script)
+        if not os.path.isfile(path):
+            QMessageBox.warning(self, "Photodynamics", f"{script} not found in the photodyn folder:\n{folder}")
+            return None
+        self.settings.setValue("photodyn_folder", folder)
+        return path
+
+    def _start(self, args, label):
+        if self.proc is not None:
+            return
+        self.files.clear()
+        self.preview.clear()
+        self.log.appendPlainText(f"\n$ {sys.executable} {' '.join(args)}\n")
+        self.proc = QProcess(self)
+        self.proc.setWorkingDirectory(self.workdir.text().strip())
+        self.proc.setProcessChannelMode(QProcess.MergedChannels)
+        self.proc.readyReadStandardOutput.connect(self._read)
+        self.proc.finished.connect(self._done)
+        self.proc.start(sys.executable, args)
+        self.status.setText(f"running: {label}")
+        for b in self.buttons:
+            b.setEnabled(False)
+        self.stop_btn.setEnabled(True)
+
+    def run_check(self):
+        cfg, core = self.write_config(quiet=True), self._core("photodyn2p.py")
+        if cfg and core:
+            self._start([core, cfg, "--eval-only", "--nproc", "1"], "check of ln p at the start")
+
+    def run_fit(self):
+        cfg, core = self.write_config(quiet=True), self._core("photodyn2p.py")
+        if not (cfg and core):
+            return
+        if any(p.get("search") for p in self.planets()):
+            QMessageBox.information(self, "Photodynamics", "A perturber has 'Search P': run the perturber search "
+                                    "first, or give its period.")
+            return
+        self._start([core, cfg, "--nproc", str(self.nproc.value())], "prefit + maximum likelihood")
+
+    def run_search(self):
+        pls = self.planets()
+        tags = [p["name"] for p in pls]
+        cand = [i for i, p in enumerate(pls) if p.get("search")]
+        if len(cand) != 1:
+            QMessageBox.information(self, "Photodynamics", "Tick 'Search P' for exactly one non-transiting perturber.")
+            return
+        cfg, core = self.write_config(quiet=True), self._core("perturber_search.py")
+        if not (cfg and core):
+            return
+        tag = self.cfg["planets"][cand[0]]["name"]
+        self._start([core, cfg, "--perturber", tag, "--refine", "2", "--nproc", str(self.nproc.value()),
+                     "--outdir", "perturber_search"], f"perturber search for {tags[cand[0]]}")
+
+    def stop(self):
+        if self.proc is not None:
+            self.proc.kill()
+
+    def _read(self):
+        txt = bytes(self.proc.readAllStandardOutput()).decode("utf-8", "replace")
+        self.log.moveCursor(self.log.textCursor().MoveOperation.End)
+        self.log.insertPlainText(txt)
+        for line in txt.splitlines():
+            if "generation" in line or "step " in line or "MCMC step" in line or "prefit per candidate" in line:
+                self.status.setText("running: " + line.strip()[:90])
+
+    def _done(self, code, _status):
+        self.log.appendPlainText(f"\n[process finished, code {code}]")
+        self.status.setText("finished" if code == 0 else f"stopped / error (code {code})")
+        self.proc = None
+        for b in self.buttons:
+            b.setEnabled(True)
+        self.stop_btn.setEnabled(False)
+        self.list_files()
+
+    def list_files(self):
+        self.files.clear()
+        wd = self.workdir.text().strip()
+        for sub in ("output", "perturber_search"):
+            d = os.path.join(wd, sub)
+            if os.path.isdir(d):
+                for f in sorted(os.listdir(d)):
+                    if f.endswith((".png", ".txt", ".md", ".json")):
+                        self.files.addItem(os.path.join(sub, f))
+
+    def show_file(self, rel):
+        if not rel:
+            return
+        p = os.path.join(self.workdir.text().strip(), rel)
+        if p.endswith(".png"):
+            pm = QPixmap(p)
+            self.preview.setPixmap(pm.scaled(self.preview.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))
+        else:
+            try:
+                txt = open(p, encoding="utf-8").read()
+            except Exception as e:
+                txt = str(e)
+            if p.endswith(".json"):
+                try:
+                    txt = json.dumps(json.loads(txt), indent=1)[:6000]
+                except Exception:
+                    pass
+            self.preview.clear()
+            self.log.appendPlainText(f"\n===== {rel} =====\n{txt[:6000]}")

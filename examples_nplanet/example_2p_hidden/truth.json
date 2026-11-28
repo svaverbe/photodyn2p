@@ -1,0 +1,35 @@
+{
+  "mstar": 1.0,
+  "rstar": 1.0,
+  "planets": [
+    {
+      "name": "b",
+      "transiting": true,
+      "P": 3.5,
+      "T0": 1000.7,
+      "m": 8.0,
+      "unit": "Mearth",
+      "ecosw": 0.01,
+      "esinw": 0.015,
+      "b": 0.3,
+      "rp": 0.028,
+      "dOm": 0.0
+    },
+    {
+      "name": "c",
+      "transiting": false,
+      "P": 5.31,
+      "T0": 1003.1,
+      "m": 0.12,
+      "unit": "Mjup",
+      "ecosw": 0.02,
+      "esinw": -0.01,
+      "b": 2.4,
+      "rp": 0.0,
+      "dOm": 2.0
+    }
+  ],
+  "b_TTV_halfamp_min": 51.50513579857943,
+  "b_P_mean": 3.496058471768005,
+  "super_period_expected": 140.82403921772806
+}

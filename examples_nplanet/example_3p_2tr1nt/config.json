@@ -1,0 +1,87 @@
+{
+  "name": "Synthetic 3-planet system (b, c transiting; d non-transiting)",
+  "mode": "ttv",
+  "outdir": "output",
+  "t_start": 999.0,
+  "t_end": 1900.0,
+  "dt": 0.08,
+  "star": {
+    "mstar": [
+      1.0,
+      0.05
+    ],
+    "rstar": [
+      1.0,
+      0.03
+    ]
+  },
+  "planets": [
+    {
+      "name": "b",
+      "transiting": true,
+      "P": 5.0,
+      "P_range": 0.01,
+      "midtimes": "midtimes_b.dat",
+      "mass_unit": "Mearth",
+      "mass_bounds": [
+        1.0,
+        100.0
+      ],
+      "rp": 0.03,
+      "b": 0.3
+    },
+    {
+      "name": "c",
+      "transiting": true,
+      "P": 10.15,
+      "P_range": 0.01,
+      "midtimes": "midtimes_c.dat",
+      "mass_unit": "Mearth",
+      "mass_bounds": [
+        1.0,
+        100.0
+      ],
+      "rp": 0.045,
+      "b": 0.3
+    },
+    {
+      "name": "d",
+      "transiting": false,
+      "P": 20.7,
+      "P_range": 0.01,
+      "midtimes": null,
+      "mass_unit": "Mjup",
+      "mass_bounds": [
+        0.03,
+        3.0
+      ],
+      "rp": 0.02,
+      "b": 0.3,
+      "cosi": 0.1,
+      "forbid_transit": true
+    }
+  ],
+  "dOm_bounds": [
+    -30.0,
+    30.0
+  ],
+  "midtimes": {
+    "floor_min": 0.5,
+    "jitter": "none"
+  },
+  "rv": {
+    "file": "rv.dat",
+    "gp": false,
+    "search_jitter": 3.0
+  },
+  "search": {
+    "enabled": false
+  },
+  "optimize": {
+    "maxiter_nuis": 50,
+    "maxiter": 400
+  },
+  "mcmc": {
+    "enabled": false
+  }
+}
