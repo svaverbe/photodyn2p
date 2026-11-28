@@ -10,6 +10,7 @@ plus non-transiting perturbers, with a known period or with a period to be found
 | `photodyn_adapters.py` | exoplanetpie data -> photodyn input (no Qt): mid-time XML, planet CSV, configuration |
 | `install_photodyn_module.py` | installs the module into an exoplanetpie folder (step 2 below) |
 | `ExoPlanetPie_photodyn.patch` | the change in `ExoPlanetPie.py`: import, menu item in DashBoard, `PhotoDyn_Open` |
+| `fixes/` | two fixes for exoplanetpie itself (hang on exit; '?' help buttons under WSL), see fixes/README.md |
 | `help/` | help page `help_PhotoDyn` (.ipynb and .html, exoplanetpie style) with its figures |
 | `test_data/` | a mid-time XML and a planet CSV in exoplanetpie format (synthetic system) |
 

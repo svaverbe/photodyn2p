@@ -380,6 +380,28 @@ class PhotoDyn(QWidget):
             self.log.appendPlainText(f"\n===== {rel} =====\n{txt[:6000]}")
 
 
+def open_local(path):
+    """Open a local file (help page) in the browser; under WSL in the Windows browser (see open_help.py)."""
+    try:
+        from open_help import open_help           # exoplanetpie with fix_help_links.py applied
+        return open_help(path)
+    except ImportError:
+        pass
+    import platform
+    import shutil
+    import subprocess
+    p = os.path.abspath(path)
+    if os.environ.get("WSL_DISTRO_NAME") or "microsoft" in platform.uname().release.lower():
+        try:
+            win = subprocess.check_output(["wslpath", "-w", p], text=True).strip()
+            subprocess.Popen([shutil.which("explorer.exe") or "/mnt/c/Windows/explorer.exe", win],
+                             stdout=subprocess.DEVNULL, stderr=subprocess.DEVNULL)
+            return True
+        except (OSError, subprocess.CalledProcessError):
+            pass
+    return QDesktopServices.openUrl(QUrl.fromLocalFile(p))
+
+
 def add_dashboard_step(dashboard, slot):
     """Add 'STEP 5: Photodynamical Modelling' to the exoplanetpie DashBoard, in the style of the other steps (a box
     with title and button on the left, a box with the explanation on the right), after STEP 4 (TTV) and before
@@ -410,8 +432,7 @@ def add_dashboard_step(dashboard, slot):
     helpbtn.setObjectName("tool_help_photodyn")
     helpbtn.setText("?")
     helpbtn.setGeometry(QRect(360, 40, 31, 31))
-    helpbtn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(
-        os.path.abspath("./help_PhotoDyn.html"))))
+    helpbtn.clicked.connect(lambda: open_local("./help_PhotoDyn.html"))
     right = QFrame(outer)
     right.setFrameShape(QFrame.Shape.Box)
     right.setFrameShadow(QFrame.Shadow.Raised)

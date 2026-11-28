@@ -1,0 +1,40 @@
+--- /tmp/envx/env_exoplanet-main/Console.py	2026-10-07 17:16:14.000000000 +0000
++++ /tmp/w/epp/consolefix/Console.py	2026-11-28 14:53:32.649358823 +0000
+@@ -6,7 +6,7 @@
+ import pandas as pd
+ 
+ 
+-from PySide6.QtWidgets import  QWidget
++from PySide6.QtWidgets import  QWidget, QApplication
+ from PySide6.QtCore import Slot, Signal, QObject, QThread
+ from PySide6.QtGui import QTextCursor
+             
+@@ -42,6 +42,8 @@
+         self.queue_std_out_element_received_signal.emit('---> STD OUT Queue reception Started <---\n')
+         while True:
+             text = self.queue.get()
++            if text is None:                 # stop signal from Console.shutdown()
++                break
+             self.queue_std_out_element_received_signal.emit(text)
+ 
+ 
+@@ -91,6 +93,19 @@
+         self.thread_std_err_queue_listener.started.connect(self.std_err_text_receiver.run)
+ 
+         self.start()
++        # stop the listener threads cleanly when the application quits (otherwise Qt reports
++        # "QThread: Destroyed while thread is still running" and the program can hang on exit)
++        QApplication.instance().aboutToQuit.connect(self.shutdown)
++
++    def shutdown (self):
++        """Restore the standard streams and stop both listener threads."""
++        sys.stdout, sys.stderr = sys.__stdout__, sys.__stderr__
++        for q in (self.queue_std_out, self.queue_std_err):
++            q.put(None)
++        for th in (self.thread_std_out_queue_listener, self.thread_std_err_queue_listener):
++            if th.isRunning():
++                th.quit()
++                th.wait(2000)
+ 
+     def stop (self):
+         self.lblConsole.setText("Stopped")
