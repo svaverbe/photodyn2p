@@ -107,7 +107,13 @@ The prefit must search the perturber geometry without making the search space un
   separate process (check, prefit + ML, perturber search) with a live log and output viewer. Tested offscreen,
   also inside a mock main window with the menu code of the patch.
 - `ExoPlanetPie_photodyn.patch`: import, menu item in DashBoard, `PhotoDyn_Open`.
-- Not yet: photodyn mode (light curves) and MCMC on the window; test inside the full exoplanetpie.
+- Tested inside the full exoplanetpie (WSL): STEP 5 on the DashBoard, the module starts and closes correctly.
+- Documentation: help page help_PhotoDyn (.ipynb/.html, exoplanetpie style, with screenshots of real output), '?'
+  button on STEP 5, section '6. Photodynamical Modelling' in the overview help_ExoPlanetPie; all installed by
+  install_photodyn_module.py.
+- Fix for exoplanetpie itself (separate): Console.py listener threads never stopped -> hang on exit
+  (fix_console_shutdown.py / Console_shutdown.patch, for P. Vuylsteke).
+- Not yet: photodyn mode (light curves) and MCMC on the window.
 
 ## Next steps
 

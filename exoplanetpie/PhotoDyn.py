@@ -16,7 +16,10 @@ import sys
 
 from PySide6.QtCore import QProcess, QSettings, Qt
 from PySide6.QtGui import QPixmap
-from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QGroupBox,
+from PySide6.QtCore import QRect, QUrl
+from PySide6.QtGui import QDesktopServices
+from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGroupBox,
+                               QToolButton,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QMessageBox,
                                QPlainTextEdit, QPushButton, QSpinBox, QSplitter, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
@@ -375,3 +378,54 @@ class PhotoDyn(QWidget):
                     pass
             self.preview.clear()
             self.log.appendPlainText(f"\n===== {rel} =====\n{txt[:6000]}")
+
+
+def add_dashboard_step(dashboard, slot):
+    """Add 'STEP 5: Photodynamical Modelling' to the exoplanetpie DashBoard, in the style of the other steps (a box
+    with title and button on the left, a box with the explanation on the right), after STEP 4 (TTV) and before
+    the Visualizer. Called from DashBoard.__init__; the Designer file ui_DashBoard.py is not changed."""
+    if getattr(dashboard, "btn_PhotoDyn", None) is not None:
+        return
+    outer = QFrame(dashboard.scrollAreaWidgetContents)
+    outer.setObjectName("frame_photodyn")
+    outer.setMinimumSize(0, 125)
+    outer.setMaximumSize(16777215, 125)
+    outer.setFrameShape(QFrame.Shape.Box)
+    outer.setFrameShadow(QFrame.Shadow.Raised)
+    h = QHBoxLayout(outer)
+    left = QFrame(outer)
+    left.setMinimumSize(700, 0)
+    left.setFrameShape(QFrame.Shape.Box)
+    left.setFrameShadow(QFrame.Shadow.Raised)
+    title = QLabel("STEP 5 : Photodynamical Modelling", left)
+    title.setGeometry(QRect(20, 10, 420, 21))
+    ref = getattr(dashboard, "label_9", None)            # the title font of STEP 4
+    if ref is not None:
+        title.setFont(ref.font())
+    btn = QPushButton("Photodynamics (photodyn)", left)
+    btn.setObjectName("btn_PhotoDyn")
+    btn.setGeometry(QRect(30, 50, 241, 24))
+    btn.clicked.connect(slot)
+    helpbtn = QToolButton(left)                           # '?' like the other steps: opens help_PhotoDyn.html
+    helpbtn.setObjectName("tool_help_photodyn")
+    helpbtn.setText("?")
+    helpbtn.setGeometry(QRect(360, 40, 31, 31))
+    helpbtn.clicked.connect(lambda: QDesktopServices.openUrl(QUrl.fromLocalFile(
+        os.path.abspath("./help_PhotoDyn.html"))))
+    right = QFrame(outer)
+    right.setFrameShape(QFrame.Shape.Box)
+    right.setFrameShadow(QFrame.Shadow.Raised)
+    info = QLabel("<html><body><p>- Fit the mid-times and RVs of 2-8 interacting planets (N-body model).</p><p>- Find a non-transiting perturber from the TTVs of a transiting "
+                  "planet.</p></body></html>", right)
+    info.setGeometry(QRect(40, 10, 621, 71))
+    info.setWordWrap(True)
+    h.addWidget(left)
+    h.addWidget(right)
+    dashboard.btn_PhotoDyn = btn
+    lay = dashboard.verticalLayout_3
+    after = getattr(dashboard, "frame_17", None)          # the frame of STEP 4
+    idx = lay.indexOf(after) if after is not None else -1
+    if idx >= 0:
+        lay.insertWidget(idx + 1, outer)
+    else:
+        lay.addWidget(outer)

@@ -8,17 +8,22 @@ plus non-transiting perturbers, with a known period or with a period to be found
 |---|---|
 | `PhotoDyn.py` | the PySide6 module (MDI sub-window, same pattern as the TTV module) |
 | `photodyn_adapters.py` | exoplanetpie data -> photodyn input (no Qt): mid-time XML, planet CSV, configuration |
+| `install_photodyn_module.py` | installs the module into an exoplanetpie folder (step 2 below) |
 | `ExoPlanetPie_photodyn.patch` | the change in `ExoPlanetPie.py`: import, menu item in DashBoard, `PhotoDyn_Open` |
+| `help/` | help page `help_PhotoDyn` (.ipynb and .html, exoplanetpie style) with its figures |
 | `test_data/` | a mid-time XML and a planet CSV in exoplanetpie format (synthetic system) |
 
 ## Installation
 
-1. Copy `PhotoDyn.py` and `photodyn_adapters.py` into the exoplanetpie folder (next to `TTV.py`).
-2. Apply the patch in the exoplanetpie folder: `git apply ExoPlanetPie_photodyn.patch`
-   (or add the three lines and the function `PhotoDyn_Open` by hand; the patch shows exactly where).
-3. Install the photodyn dependencies in the exoplanetpie environment:
+1. Install the photodyn dependencies in the exoplanetpie environment:
    `pip install ttvfast batman-package celerite2 emcee h5py`
-4. Start exoplanetpie, choose **DashBoard -> Photodynamics (photodyn)**, and set *photodyn folder* to the folder
+2. Run the installer with the exoplanetpie folder as argument:
+   `python install_photodyn_module.py /path/to/exoplanetpie`
+   It copies `PhotoDyn.py` and `photodyn_adapters.py`, adds the import, the menu item and `PhotoDyn_Open` to
+   `ExoPlanetPie.py` (backup: `ExoPlanetPie.py.before_photodyn`), keeps line endings and encoding, and can be
+   run again safely. (`ExoPlanetPie_photodyn.patch` shows the same change as a diff.) It also installs the help page
+   (opened by the '?' button of STEP 5) and adds "6. Photodynamical Modelling" to the overview help_ExoPlanetPie.
+3. Start exoplanetpie: the DashBoard shows **STEP 5 : Photodynamical Modelling** with the button *Photodynamics (photodyn)* (also in the menu DashBoard), and set *photodyn folder* to the folder
    that contains `photodyn2p.py` and `perturber_search.py` (remembered for the next session).
 
 ## Use
