@@ -19,7 +19,7 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtCore import QRect, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGroupBox,
-                               QToolButton,
+                               QToolButton, QScrollArea,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QMessageBox,
                                QPlainTextEdit, QPushButton, QSpinBox, QSplitter, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
@@ -28,7 +28,8 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import photodyn_adapters as A  # noqa: E402
 
 COLS = ["Name", "Transiting", "P [d]", "Mid-times (XML)", "Mass unit", "Mass min", "Mass max", "b / cos i",
-        "Search P"]
+        "Search P", "Rp/R*"]
+MODES = [("ttv", "Mid-transit times (+ RVs)"), ("photodyn", "Light curves: photodynamical (+ mid-times, RVs)")]
 
 
 class PhotoDyn(QWidget):
@@ -60,6 +61,7 @@ class PhotoDyn(QWidget):
         self.table.setHorizontalHeaderLabels(COLS)
         self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
         self.table.horizontalHeader().setSectionResizeMode(3, QHeaderView.Stretch)
+        self.table.setMinimumHeight(170)
         v.addWidget(self.table)
         b = QHBoxLayout()
         for text, slot in (("Add planet from exoplanetpie...", self.add_from_csv),
@@ -71,6 +73,44 @@ class PhotoDyn(QWidget):
             b.addWidget(btn)
         v.addLayout(b)
         left.addWidget(g)
+
+        g = QGroupBox("What to fit")
+        f = QFormLayout(g)
+        self.mode = QComboBox()
+        for key, text in MODES:
+            self.mode.addItem(text, key)
+        self.mode.currentIndexChanged.connect(self._mode_changed)
+        f.addRow("Fit", self.mode)
+        self.lc_box = QGroupBox("Light curves (photodynamical mode)")
+        lv = QVBoxLayout(self.lc_box)
+        self.lc_list = QListWidget()
+        self.lc_list.setMaximumHeight(90)
+        lv.addWidget(self.lc_list)
+        hb = QHBoxLayout()
+        for text, slot in (("Add downloaded light curves...", self.add_lightcurves), ("Remove", self.remove_lightcurve)):
+            btn = QPushButton(text)
+            btn.clicked.connect(slot)
+            hb.addWidget(btn)
+        lv.addLayout(hb)
+        lf = QFormLayout()
+        self.lc_gp = QCheckBox("Gaussian process for the stellar variability (per segment)")
+        self.lc_gp.setChecked(True)
+        lf.addRow(self.lc_gp)
+        self.prot_lo, self.prot_hi = self._dbl(1.0, 0.1, 100, 1), self._dbl(30.0, 0.2, 200, 1)
+        lf.addRow("Rotation period range [d]", self._row(self.prot_lo, self.prot_hi))
+        self.dilution = QComboBox()
+        self.dilution.addItems(["fixed", "free"])
+        lf.addRow("Dilution", self.dilution)
+        lv.addLayout(lf)
+        f.addRow(self.lc_box)
+        self.start = QLineEdit()
+        self.start.setPlaceholderText("optional: start.json of an earlier fit (skips the global search)")
+        f.addRow("Start file", self._browse_row(self.start, "Start file", "JSON (*.json)"))
+        use = QPushButton("Use the last mid-time fit")
+        use.clicked.connect(self.use_last_ttv)
+        f.addRow("", use)
+        left.addWidget(g)
+        self._mode_changed()
 
         g = QGroupBox("Data and run settings")
         f = QFormLayout(g)
@@ -124,10 +164,13 @@ class PhotoDyn(QWidget):
         lw, rw = QWidget(), QWidget()
         lw.setLayout(left)
         rw.setLayout(right)
+        scroll = QScrollArea()
+        scroll.setWidgetResizable(True)
+        scroll.setWidget(lw)
         sp = QSplitter()
-        sp.addWidget(lw)
+        sp.addWidget(scroll)
         sp.addWidget(rw)
-        sp.setSizes([650, 550])
+        sp.setSizes([800, 450])
         lay = QVBoxLayout(self)
         lay.addWidget(sp)
 
@@ -166,7 +209,7 @@ class PhotoDyn(QWidget):
         return os.path.join(base, "photodyn")
 
     # --------------------------------------------------------------------------------------------- planets
-    def add_row(self, transiting=True, name="", P=0.0, xml="", unit=None, mlo=None, mhi=None, geo=None):
+    def add_row(self, transiting=True, name="", P=0.0, xml="", unit=None, mlo=None, mhi=None, geo=None, rp=None):
         if self.table.rowCount() >= 8:
             QMessageBox.warning(self, "Photodynamics", "photodyn supports at most 8 planets.")
             return
@@ -186,6 +229,7 @@ class PhotoDyn(QWidget):
         self.table.setItem(r, 7, QTableWidgetItem(str(geo if geo is not None else (0.3 if transiting else 0.25))))
         sp = QCheckBox(); sp.setChecked(False); sp.setEnabled(not transiting)
         self.table.setCellWidget(r, 8, sp)
+        self.table.setItem(r, 9, QTableWidgetItem(str(rp if rp is not None else (0.03 if transiting else ""))))
         cb.toggled.connect(lambda on, s=sp: (s.setEnabled(not on), s.setChecked(False) if on else None))
 
     def add_from_csv(self):
@@ -206,7 +250,7 @@ class PhotoDyn(QWidget):
             xs = sorted(f for f in os.listdir(folder) if f.lower().endswith(".xml"))
             if len(xs) == 1:
                 xml = os.path.join(folder, xs[0])
-        self.add_row(True, d["name"], d["P"], xml, geo=d.get("b", 0.3))
+        self.add_row(True, d["name"], d["P"], xml, geo=d.get("b", 0.3), rp=d.get("rp", 0.03))
         if self.table.rowCount() == 1:
             self.name.setText(d["name"].rsplit(" ", 1)[0])
 
@@ -224,6 +268,33 @@ class PhotoDyn(QWidget):
         if p:
             self.table.setItem(r, 3, QTableWidgetItem(p))
 
+    def _mode_changed(self, *_):
+        self.lc_box.setEnabled(self.current_mode() == "photodyn")
+
+    def add_lightcurves(self):
+        raw = getattr(self.ini, "rawFilesFolder", "") or os.getcwd()
+        star = self.name.text().split(" (")[0].strip()
+        start = os.path.join(raw, f"{star}_download_data")
+        paths, _ = QFileDialog.getOpenFileNames(self, "Light curves downloaded by exoplanetpie",
+                                                start if os.path.isdir(start) else raw,
+                                                "Light curves (*.csv);;All (*)", options=QFileDialog.DontUseNativeDialog)
+        have = {self.lc_list.item(i).text() for i in range(self.lc_list.count())}
+        for p in paths:
+            if p not in have:
+                self.lc_list.addItem(p)
+
+    def remove_lightcurve(self):
+        for it in self.lc_list.selectedItems():
+            self.lc_list.takeItem(self.lc_list.row(it))
+
+    def use_last_ttv(self):
+        p = os.path.join(self.workdir.text().strip(), "output_ttv", "start.json")
+        if os.path.isfile(p):
+            self.start.setText(p)
+        else:
+            QMessageBox.information(self, "Photodynamics", f"No mid-time fit found yet:\n{p}\n\nRun 'Prefit + ML' in "
+                                    "the mode 'Mid-transit times' first.")
+
     def remove_row(self):
         r = self.table.currentRow()
         if r >= 0:
@@ -239,14 +310,18 @@ class PhotoDyn(QWidget):
             p = dict(name=txt(0) or f"p{r}", transiting=tr, P=P, mass_unit=self.table.cellWidget(r, 4).currentText(),
                      mass_bounds=[float(txt(5)), float(txt(6))], search=self.table.cellWidget(r, 8).isChecked())
             if tr:
-                p.update(b=geo, midtimes_xml=txt(3) or None)
+                p.update(b=geo, midtimes_xml=txt(3) or None, rp=float(txt(9) or 0.03))
             else:
                 p["cosi"] = geo
             out.append(p)
         return out
 
     # ------------------------------------------------------------------------------------------- actions
-    def write_config(self, quiet=False):
+    def current_mode(self):
+        return self.mode.currentData()
+
+    def write_config(self, quiet=False, mode=None):
+        mode = mode or self.current_mode()
         pls = self.planets()
         if not 2 <= len(pls) <= 8:
             QMessageBox.warning(self, "Photodynamics", "Enter 2 to 8 planets.")
@@ -261,7 +336,15 @@ class PhotoDyn(QWidget):
         system = dict(name=self.name.text(), star=dict(mstar=[self.mstar.value(), self.mstar_s.value()],
                                                        rstar=[self.rstar.value(), self.rstar_s.value()]),
                       planets=pls, floor_min=self.floor.value(), rv_file=self.rv.text().strip() or None,
-                      rv_jitter=self.rv_jit.value(), search=dict(maxiter=self.gens.value()))
+                      rv_jitter=self.rv_jit.value(), search=dict(maxiter=self.gens.value()), mode=mode,
+                      start_json=self.start.text().strip() or None)
+        if mode == "photodyn":
+            lcs = [self.lc_list.item(i).text() for i in range(self.lc_list.count())]
+            if not lcs:
+                QMessageBox.warning(self, "Photodynamics", "Photodynamical mode: add at least one light curve.")
+                return None
+            system.update(lightcurves=lcs, gp=self.lc_gp.isChecked(), dilution=self.dilution.currentText(),
+                          prot_bounds=[self.prot_lo.value(), self.prot_hi.value()])
         wd = self.workdir.text().strip()
         try:
             cfg, path = A.build_config(system, wd)
@@ -312,7 +395,17 @@ class PhotoDyn(QWidget):
             QMessageBox.information(self, "Photodynamics", "A perturber has 'Search P': run the perturber search "
                                     "first, or give its period.")
             return
-        self._start([core, cfg, "--nproc", str(self.nproc.value())], "prefit + maximum likelihood")
+        if self.current_mode() == "photodyn" and not self.start.text().strip():
+            ans = QMessageBox.question(
+                self, "Photodynamics",
+                "Photodynamical fit without a start file: the global search then uses only the mid-times, and every "
+                "evaluation computes the full light curve (slow).\n\nRecommended: first fit the mid-times "
+                "('Mid-transit times' mode), then use that result as start file ('Use the last mid-time fit').\n\n"
+                "Continue anyway?")
+            if ans != QMessageBox.StandardButton.Yes:
+                return
+        label = "photodynamical fit" if self.current_mode() == "photodyn" else "prefit + maximum likelihood"
+        self._start([core, cfg, "--nproc", str(self.nproc.value())], label)
 
     def run_search(self):
         pls = self.planets()
@@ -321,7 +414,7 @@ class PhotoDyn(QWidget):
         if len(cand) != 1:
             QMessageBox.information(self, "Photodynamics", "Tick 'Search P' for exactly one non-transiting perturber.")
             return
-        cfg, core = self.write_config(quiet=True), self._core("perturber_search.py")
+        cfg, core = self.write_config(quiet=True, mode="ttv"), self._core("perturber_search.py")
         if not (cfg and core):
             return
         tag = self.cfg["planets"][cand[0]]["name"]
@@ -352,7 +445,7 @@ class PhotoDyn(QWidget):
     def list_files(self):
         self.files.clear()
         wd = self.workdir.text().strip()
-        for sub in ("output", "perturber_search"):
+        for sub in ("output_ttv", "output_photodyn", "output", "perturber_search"):
             d = os.path.join(wd, sub)
             if os.path.isdir(d):
                 for f in sorted(os.listdir(d)):

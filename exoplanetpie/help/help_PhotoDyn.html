@@ -7803,7 +7803,12 @@ a.anchor-link {
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h2 id="Photodynamical-Modelling-(photodyn)">Photodynamical Modelling (photodyn)<a class="anchor-link" href="#Photodynamical-Modelling-(photodyn)">¶</a></h2><p>The TTV module (STEP 4) describes transit time variations with formulas: a straight line, a decay, or one or two sinusoids. That shows <em>that</em> a planet has TTVs, and gives their period and amplitude.</p>
-<p>The Photodynamics module goes one step further: it computes the orbits of all planets in the system with an N-body integration (TTVFast), and fits them to the observed mid-transit times (and radial velocities, if you have them). The result is physical: the masses, periods and eccentricities of the planets, including planets that do not transit and are only seen through the TTVs they cause.</p>
+<p>The Photodynamics module goes one step further: it computes the orbits of all planets in the system with an N-body integration (TTVFast), and fits them to the data. There are two ways:</p>
+<ul>
+<li><strong>Mid-transit times</strong> (+ RVs): fast; uses the mid-times measured in the previous steps.</li>
+<li><strong>Light curves</strong> (photodynamical): fits the downloaded TESS/Kepler light curves directly, every transit at its own predicted time. This skips the step of measuring individual transit times, and also uses planets whose transits are too shallow to time one by one.</li>
+</ul>
+<p>The result is physical: the masses, periods and eccentricities of the planets, including planets that do not transit and are only seen through the TTVs they cause.</p>
 <p>It is STEP 5 on the DashBoard (also in the menu DashBoard):</p>
 <img alt="No description has been provided for this image" src="./help_figures/PhotoDyn_dashboard.png"/>
 </div>
@@ -7835,8 +7840,9 @@ a.anchor-link {
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h2 id="Before-you-start">Before you start<a class="anchor-link" href="#Before-you-start">¶</a></h2><p>What you need:</p>
 <ul>
-<li><strong>Mid-transit times</strong> of the transiting planet(s), as made in STEP 3 and checked in STEP 4: the .xml files in <code>&lt;midtimesFolder&gt;/&lt;planet&gt;_midtimes/</code>. Only the lines with the <em>ok</em> checkbox ticked are used, exactly as in the TTV module. The uncertainty of a mid-time is the average of <em>transit_midtime_min</em> and <em>transit_midtime_plus</em>.</li>
+<li><strong>Mid-transit times</strong> of the transiting planet(s) (for the mid-time fit; optional in the light-curve fit), as made in STEP 3 and checked in STEP 4: the .xml files in <code>&lt;midtimesFolder&gt;/&lt;planet&gt;_midtimes/</code>. Only the lines with the <em>ok</em> checkbox ticked are used, exactly as in the TTV module. The uncertainty of a mid-time is the average of <em>transit_midtime_min</em> and <em>transit_midtime_plus</em>.</li>
 <li><strong>Mass and radius of the star</strong>, with their uncertainties (e.g. from the NASA Exoplanet Archive or the discovery paper).</li>
+<li><strong>Light curves</strong> (for the light-curve fit): the TESS/Kepler files downloaded in STEP 1 (<code>&lt;rawFilesFolder&gt;/&lt;star&gt;_download_data/</code>).</li>
 <li><strong>Radial velocities</strong> (optional, but very useful): a text file with one line per measurement: time (BJD or BJD - 2457000), RV [m/s], uncertainty [m/s], instrument name.</li>
 </ul>
 <p>Installation (once):</p>
@@ -7875,6 +7881,7 @@ a.anchor-link {
 <li><strong>Mass unit, Mass min, Mass max</strong> : the range in which the mass is searched, in Earth masses (Mearth) or Jupiter masses (Mjup). Choose it wide enough (a factor 10 to 50).</li>
 <li><strong>b / cos i</strong> : for a transiting planet the impact parameter b (start value); for a non-transiting planet cos i, which must be large enough that the planet does not transit (0.2 to 0.3 is a safe start).</li>
 <li><strong>Search P</strong> : only for a non-transiting perturber: its period will be searched by the <em>Perturber search</em> (see below).</li>
+<li><strong>Rp/R*</strong> : radius ratio of a transiting planet (start value; the transit depth is about (Rp/R*)²). Needed for the light-curve fit; the planet file gives it with <em>Add planet from exoplanetpie...</em>.</li>
 </ul>
 <p>Buttons:</p>
 <ul>
@@ -7902,6 +7909,32 @@ a.anchor-link {
 <li><strong>Work folder</strong> : where the configuration and the results are written (default <code>&lt;TTVFitterFolder&gt;/photodyn</code>).</li>
 <li><strong>photodyn folder</strong> : the folder with <code>photodyn2p.py</code>.</li>
 </ul>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=d6624df1">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<h2 id="Fitting-the-light-curves-(photodynamical-mode)">Fitting the light curves (photodynamical mode)<a class="anchor-link" href="#Fitting-the-light-curves-(photodynamical-mode)">¶</a></h2><p>Choose <strong>Fit : Light curves: photodynamical</strong> in the box <em>What to fit</em>.</p>
+<img alt="No description has been provided for this image" src="./help_figures/PhotoDyn_photodyn_mode.png"/>
+<ul>
+<li><strong>Add downloaded light curves...</strong> : choose the light curves downloaded in STEP 1 (one file per sector, in <code>&lt;rawFilesFolder&gt;/&lt;star&gt;_download_data/</code>). Each sector becomes a <em>segment</em> with its own noise model. Choose one file per sector.</li>
+<li><strong>Gaussian process</strong> : models the stellar variability (spots) in each segment together with the transits, so the light curves do not need to be flattened first. Switch it off only for a quiet star.</li>
+<li><strong>Rotation period range</strong> : the range in which the rotation period of the star is searched (for the Gaussian process).</li>
+<li><strong>Dilution</strong> : <em>fixed</em> if no other star contributes light; <em>free</em> if the transits may be diluted by a nearby star (then give Rp/R* a good start value).</li>
+<li><strong>Start file</strong> : the result of an earlier fit, used as starting point (the global search is then skipped).</li>
+</ul>
+<p><strong>Recommended way of working:</strong></p>
+<ol>
+<li>First fit the <strong>mid-transit times</strong> (mode <em>Mid-transit times</em>, <strong>Prefit + ML</strong>): fast, with the global search over all orbital configurations.</li>
+<li>Switch to <strong>Light curves</strong>, click <strong>Use the last mid-time fit</strong> (this fills in the start file), and run <strong>Prefit + ML</strong> again: the light-curve fit starts from that solution.</li>
+</ol>
+<p>A light-curve fit is much slower than a mid-time fit: every evaluation computes all transits and the Gaussian processes of all sectors. Mid-times from TESS are left out automatically in this mode (those transits are in the light curves); mid-times from other telescopes are still used.</p>
+<p>The results of the two modes are kept apart: <code>output_ttv/</code> and <code>output_photodyn/</code>. The light-curve fit also makes <code>photometry.png</code>: the light curve of every segment with the model.</p>
 </div>
 </div>
 </div>
@@ -7954,13 +7987,14 @@ a.anchor-link {
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="Output-files">Output files<a class="anchor-link" href="#Output-files">¶</a></h2><p>In the work folder:</p>
+<h2 id="Output-files">Output files<a class="anchor-link" href="#Output-files">¶</a></h2><p>Results are in <code>output_ttv/</code> (mid-time fit) or <code>output_photodyn/</code> (light-curve fit):</p>
 <ul>
-<li><code>output/summary.txt</code> : the result in words: per planet the mass, the periods (osculating and mean), the eccentricity, the TTV amplitude and the fit of the mid-times; per pair of neighbouring planets the period ratio and the mutual inclination.</li>
-<li><code>output/results.json</code> : all numbers of the result.</li>
-<li><code>output/start.json</code> : the best parameters, usable as a start for a next run (also in photodyn itself, e.g. for an MCMC).</li>
-<li><code>output/ttv_oc.png</code> : the O-C of the transiting planets with the model.</li>
-<li><code>output/rv.png</code> : the RVs with the model (if there are RVs).</li>
+<li><code>summary.txt</code> : the result in words: per planet the mass, the periods (osculating and mean), the eccentricity, the TTV amplitude and the fit of the mid-times; per pair of neighbouring planets the period ratio and the mutual inclination.</li>
+<li><code>results.json</code> : all numbers of the result.</li>
+<li><code>start.json</code> : the best parameters, usable as a start for a next run (also in photodyn itself, e.g. for an MCMC).</li>
+<li><code>ttv_oc.png</code> : the O-C of the transiting planets with the model.</li>
+<li><code>rv.png</code> : the RVs with the model (if there are RVs).</li>
+<li><code>photometry.png</code> : (light-curve fit) the light curve of every segment with the model.</li>
 <li><code>perturber_search/</code> : the ranking (<code>perturber_search.md</code>), the O-C periodogram (<code>oc_periodogram.png</code>) and the start file of the best candidate (<code>best_start.json</code>).</li>
 </ul>
 <img alt="No description has been provided for this image" src="./help_figures/PhotoDyn_fit.png"/>
@@ -7995,7 +8029,8 @@ a.anchor-link {
 <h2 id="Limitations-of-this-version">Limitations of this version<a class="anchor-link" href="#Limitations-of-this-version">¶</a></h2><p>This is a development version (photodyn 2.0.dev):</p>
 <ul>
 <li><strong>The mass of a non-transiting perturber is not yet reliable.</strong> The TTVs turn out to depend strongly on the orientation of the orbit of the perturber (its inclination and node), which cannot be measured from transits. The search finds the right period and resonance, but the mass and the eccentricities can still be off. This is being worked on.</li>
-<li>The window fits <strong>mid-times and RVs</strong> only. Fitting the light curves directly (photodynamical mode) and the MCMC for uncertainties are available in photodyn itself (its own GUI or the command line), not yet in this window.</li>
+<li>The MCMC for uncertainties is available in photodyn itself (its own GUI or the command line), not yet in this window.</li>
+<li>The perturber search always uses the mid-times (it would be far too slow on light curves).</li>
 <li>Computations can be long: a perturber search takes from about ten minutes (8 cores) to an hour or more.</li>
 </ul>
 <p>Always check whether a result is plausible: compare the masses with RV estimates, look at the O-C figure, and be careful with solutions with high eccentricities.</p>
@@ -8024,7 +8059,7 @@ a.anchor-link {
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h2 id="For-the-Future">For the Future<a class="anchor-link" href="#For-the-Future">¶</a></h2><ul>
 <li>A reliable search for the mass and the orbit orientation of non-transiting perturbers.</li>
-<li>Fitting light curves (photodynamical mode) and the MCMC from this window.</li>
+<li>The MCMC from this window.</li>
 <li>Test on known systems, e.g. Kepler-88 (one transiting planet, one non-transiting perturber).</li>
 </ul>
 </div>

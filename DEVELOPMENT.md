@@ -113,7 +113,12 @@ The prefit must search the perturber geometry without making the search space un
   install_photodyn_module.py.
 - Fix for exoplanetpie itself (separate): Console.py listener threads never stopped -> hang on exit
   (fix_console_shutdown.py / Console_shutdown.patch, for P. Vuylsteke).
-- Not yet: photodyn mode (light curves) and MCMC on the window.
+- Light-curve fit (photodynamical mode) on the window: choice 'What to fit', light curves downloaded by
+  exoplanetpie (CSV per sector -> one segment per sector), GP per segment, rotation-period range, dilution,
+  column Rp/R*, start file ('Use the last mid-time fit'); outputs separated (output_ttv/, output_photodyn/).
+  Test: synthetic example 3 converted to exoplanetpie files gives the same ln p as the original
+  configuration (-7048.98), also when run from the window.
+- Not yet: MCMC on the window.
 
 ## Next steps
 

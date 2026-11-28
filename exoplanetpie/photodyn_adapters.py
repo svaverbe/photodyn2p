@@ -12,6 +12,7 @@ photodyn needs per planet a mid-time file "epoch time sigma_stat sigma_sys facil
 import json
 import math
 import os
+import re
 
 import numpy as np
 import pandas as pd
@@ -65,6 +66,43 @@ def read_epp_planet(path):
     return out
 
 
+def segment_number(name, fallback):
+    """Segment number from an exoplanetpie light-curve name: 'TESS Sector 18' -> 18, 'Kepler Quarter 5' -> 5."""
+    m = re.search(r"(?:sector|quarter|campaign)\s*_?(\d+)", str(name), re.I)
+    return int(m.group(1)) if m else int(fallback)
+
+
+def read_epp_lightcurves(paths):
+    """Light curves downloaded by exoplanetpie (CSV per sector in <rawFilesFolder>/<star>_download_data/, columns
+    time [JD], flux (normalised), flux_err, mission, ...) -> DataFrame(time, flux, err, segment)."""
+    parts, used = [], set()
+    for k, path in enumerate(paths):
+        df = pd.read_csv(path)
+        if not {"time", "flux", "flux_err"} <= set(df.columns):
+            raise ValueError(f"{path}: not an exoplanetpie light curve (columns {sorted(df.columns)})")
+        label = str(df["mission"].iloc[0]) if "mission" in df and len(df) else os.path.basename(path)
+        seg = segment_number(label, 1000 + k)
+        if seg in used:                          # two files of the same sector (e.g. 120 s and 20 s cadence)
+            raise ValueError(f"{path}: segment {seg} occurs twice; choose one light curve per sector")
+        used.add(seg)
+        d = pd.DataFrame(dict(time=df["time"].astype(float), flux=df["flux"].astype(float),
+                              err=df["flux_err"].abs().astype(float), segment=seg))
+        d = d[np.isfinite(d.time) & np.isfinite(d.flux) & np.isfinite(d.err) & (d.flux > 0) & (d.err > 0)]
+        parts.append(d.sort_values("time"))
+    if not parts:
+        raise ValueError("no light curves given")
+    return pd.concat(parts, ignore_index=True)
+
+
+def write_photodyn_photometry(df, path):
+    """photodyn photometry file: time (JD is converted by photodyn), flux, err, segment."""
+    with open(path, "w") as fh:
+        fh.write("# time,flux,flux_err,segment  (from exoplanetpie light curves)\n")
+        for r in df.itertuples():
+            fh.write(f"{r.time:.7f},{r.flux:.8f},{r.err:.8f},{int(r.segment)}\n")
+    return path
+
+
 def safe_name(name, used):
     """photodyn planet names are simple identifiers: 'Kepler-88 b' -> 'b' or 'Kepler88b'."""
     s = str(name).strip()
@@ -85,7 +123,10 @@ def build_config(system, workdir):
       name, star = dict(mstar=[mu, sig], rstar=[mu, sig]),
       planets = list of dict(name, transiting, P, midtimes_xml (transiting), mass_unit, mass_bounds,
                              rp, b, cosi (non-transiting), P_range or P_bounds),
-      rv_file (optional), floor_min, mode ('ttv'), search (dict, optional), mcmc (dict, optional)
+      rv_file (optional), floor_min, mode ('ttv' or 'photodyn'), search (dict, optional), mcmc (dict, optional),
+      photodyn mode: lightcurves (list of exoplanetpie light-curve CSV files), gp (bool), prot_bounds, dilution
+      ('fixed' or 'free'); optional start_json (its t_start is used, so that the elements are compatible),
+      t_start / t_end / dt.
     Writes the photodyn mid-time files into workdir and returns (config dict, path of config.json).
     """
     os.makedirs(workdir, exist_ok=True)
@@ -112,7 +153,8 @@ def build_config(system, workdir):
             pc["cosi"] = float(p.get("cosi", 0.25))
             pc["forbid_transit"] = True
         planets.append(pc)
-    cfg = dict(name=system.get("name", "exoplanetpie system"), mode=system.get("mode", "ttv"), outdir="output",
+    mode = system.get("mode", "ttv")
+    cfg = dict(name=system.get("name", "exoplanetpie system"), mode=mode, outdir="output_" + mode,
                star=dict(mstar=list(system["star"]["mstar"]), rstar=list(system["star"]["rstar"])),
                planets=planets, midtimes=dict(floor_min=float(system.get("floor_min", 1.0)), jitter="none"),
                search=dict(dict(enabled=True, popsize=15, maxiter=200, top=6, polish_nfev=150, phase_window=0.1),
@@ -120,6 +162,23 @@ def build_config(system, workdir):
                optimize=dict(maxiter_nuis=50, maxiter=400),
                mcmc=dict(dict(enabled=False, nwalkers=0, steps=3000, init_hessian=True, backend="chain.h5"),
                          **(system.get("mcmc") or {})))
+    for k in ("t_start", "t_end", "dt"):
+        if system.get(k) is not None:
+            cfg[k] = float(system[k])
+    if system.get("start_json"):
+        st = os.path.abspath(system["start_json"])
+        cfg["start_json"] = st
+        try:
+            cfg["t_start"] = float(json.load(open(st))["t_start"])    # elements of the start file hold at its t_start
+        except (OSError, KeyError, ValueError):
+            pass
+    if mode == "photodyn":
+        lc = read_epp_lightcurves(system.get("lightcurves") or [])
+        write_photodyn_photometry(lc, os.path.join(workdir, "photometry.csv"))
+        cfg["photometry"] = dict(csv="photometry.csv", trend="ignore", gp=bool(system.get("gp", True)),
+                                 prot_bounds=list(system.get("prot_bounds") or [1.0, 30.0]),
+                                 dilution=system.get("dilution", "fixed"))
+        cfg["midtimes"]["exclude_facility_in_photodyn"] = "TESS"
     if system.get("rv_file"):
         cfg["rv"] = dict(file=os.path.abspath(system["rv_file"]), gp=bool(system.get("rv_gp", False)),
                          search_jitter=float(system.get("rv_jitter", 5.0)))

@@ -25,3 +25,18 @@ The script replaces the 18 calls in 11 files by `open_help("./help_X.html")`.
     python fix_help_links.py /path/to/exoplanetpie
 
 On Windows nothing changes in practice. Both fixes can be taken into the exoplanetpie code as they are.
+
+## 3. Five figures missing under Linux/WSL (capitalisation)
+
+Linux file names are case-sensitive, Windows file names are not. Five figure references in the help pages differ
+in capitalisation from the file in help_figures/, so these figures are missing under Linux/WSL:
+
+| help page | reference | file in help_figures/ |
+|---|---|---|
+| help_TransitFitter | Transit_parameters.png | Transit_Parameters.png |
+| help_TransitFitter | Transit_Data.png | Transit_data.png |
+| help_Batman_TransitFitter | Batman_Fitter_parameters.png | Batman_Fitter_Parameters.png |
+| help_Batman_TransitFitter | Batman_Fitter_Test.png | Batman_Fitter_test.png |
+| help_TTV | TTV_Wasp12_decay_KFold.png | TTV_Wasp12_decay_Kfold.png |
+
+Fix: correct the reference in the notebook (.ipynb) and regenerate the HTML.

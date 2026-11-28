@@ -65,7 +65,8 @@ def patch_dashboard(epp):
 OVERVIEW_SECTION = (
     "### 6. Photodynamical Modelling\n"
     "With the mid-transit times of the TTV module, the orbits of all planets in the system can be computed with "
-    "an N-body model (photodyn, using TTVFast). This gives the masses and orbits of the planets, also of planets "
+    "an N-body model (photodyn, using TTVFast), fitted to the mid-transit times or directly to the light curves "
+    "(photodynamical fit). This gives the masses and orbits of the planets, also of planets "
     "that do not transit and are only seen through the TTVs they cause. See the help of that screen.\n\n"
     "<img src=\"./help_figures/PhotoDyn_dashboard.png\">\n\n\n")
 
@@ -89,8 +90,23 @@ def install_docs(epp):
         print("help_ExoPlanetPie.ipynb not found: overview not changed")
         return
     nb = json.load(open(ov, encoding="utf-8"))
+    old = "an N-body model (photodyn, using TTVFast). This gives"
+    new = ("an N-body model (photodyn, using TTVFast), fitted to the mid-transit times or directly to the light curves "
+           "(photodynamical fit). This gives")
     if any("Photodynamical Modelling" in "".join(c.get("source", "")) for c in nb.get("cells", [])):
-        print("help_ExoPlanetPie.ipynb already mentions photodyn: overview not changed")
+        hit = [c for c in nb["cells"] if old in "".join(c.get("source", ""))]
+        if not hit:
+            print("help_ExoPlanetPie.ipynb already up to date")
+            return
+        for c in hit:                            # first version of the section: add the light-curve fit
+            c["source"] = "".join(c["source"]).replace(old, new).splitlines(keepends=True)
+        with open(ov, "w", encoding="utf-8") as fh:
+            json.dump(nb, fh, indent=1, ensure_ascii=False)
+            fh.write("\n")
+        print("help_ExoPlanetPie.ipynb: section 6 updated (light-curve fit)")
+        r = subprocess.run([sys.executable, "-m", "nbconvert", "--to", "html", ov], capture_output=True, text=True)
+        print("help_ExoPlanetPie.html regenerated" if r.returncode == 0 else
+              "help_ExoPlanetPie.html NOT regenerated: run 'jupyter nbconvert --to html help_ExoPlanetPie.ipynb'")
         return
     done = False
     for c in nb["cells"]:
