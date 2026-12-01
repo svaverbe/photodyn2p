@@ -111,6 +111,46 @@ configuration gives no period for c.
 - Regression (eval at the truth, unchanged): example1 325.60, example2 180.56, example3 -7048.98,
   example_3p_2tr1nt 486.40, example_2p_hidden 407.33 (window config), TOI-3686 -80467.84.
 
+**Step 2b.2 — staged geometry search (done, tested on the true window).**
+- `perturber_search.py --geometry-grid K`: for the best K candidates, a grid over the geometry of the perturber
+  (`--grid-imut 5` values of i_mut inside its prior bounds x `--grid-psi 8` values of psi); per grid point a
+  short prefit with the geometry fixed (`--grid-popsize 10 --grid-maxiter 60`, `--grid-seeds 2`, best seed
+  kept), the eccentricity box reduced to `--grid-ecc 0.1`; then a full prefit with free geometry, seeded with
+  the best `--grid-best 3` grid points. `--ml` runs the maximum-likelihood fit from the winner.
+  `--screen-geometry config|free|I_MUT,PSI` sets the geometry of the screening (default: configured, fixed).
+- Why the small eccentricity box: at a grid point 4 deg from the true geometry, polishing from the truth gives
+  121.6 (m_c 0.135 M_J), but the short search found 42352 / 29705 (two seeds) with e < 0.4: it stalls in the
+  mass-eccentricity degeneracy (e 0.2-0.4, m_c 0.003-0.007 M_J). With e < 0.1: 567.0 / 129.8 (m_c 0.13 M_J).
+  Still seed-dependent, hence 2 seeds.
+- First test without the small box (e < 0.4, 1 seed): the true window wins (263.4 against 516.0), but the
+  solution sits at the bound i_mut = 15 deg (m_c 0.076 M_J, e_b 0.29) and the ML fit ends at ln p = 344.4.
+- Test example_2p_hidden, 3:2 outer narrow and wide windows (`--resonances 3:2 --sides outer --geometry-grid 2
+  --ml --nproc 8`; ~22 min per grid of 80 prefits, ~4 min per full prefit):
+
+  | | 3:2 outer wide (true) | 3:2 outer narrow |
+  |---|---|---|
+  | best grid point | 107.7 (i_mut 7.5, psi -180) | 494.5 (13.5, -45) |
+  | full prefit | **100.5** | 428.8 |
+  | P' | 5.3103 d | 5.1769 d |
+  | m_c | 0.126 M_J | 0.100 M_J |
+  | i_mut, psi | 8.6, -16 deg | 15.0 (bound), -13 deg |
+
+  The objective at the truth is 110.7, so the search reaches the global level. ML from the winner:
+  ln p = 421.91 (truth: 407.33), m_c 0.1258 M_J, P_c 5.3103 d, e_c 0.011, m_b 6.08 M_E, rms 1.47 min.
+- Mirror geometry: the solution has i_c = 96.4 deg, Delta Omega = -2.4 deg (psi -16), the truth i_c = 79.3 deg,
+  Delta Omega = +2.0 deg (psi 167.5): the same mutual inclination (8.6 against 9.1 deg) tilted the opposite
+  way. With b nearly edge-on (i_b = 88.2 deg) the mid-times hardly distinguish the two. An ML fit started at
+  the truth ends at 416.61 (parameters hardly move), so the mirror solution is at least as good.
+- MCMC from the ML solution (68 walkers x 3000 steps, Laplace start): m_c = 0.1271 +0.0060 -0.0054 M_J
+  (truth 0.12, 1.3 sigma), m_b = 6.4 +1.3 -1.3 M_E (truth 8.0), cos i_c = -0.111 +- 0.020,
+  Delta Omega = -2.3 +0.5 -0.6 deg. Not converged (tau_max 326, acceptance 0.046) and the chain stays in the
+  mirror mode: the uncertainties are indicative.
+- The L-BFGS-B step of the ML fit ends with ABNORMAL line search in both runs (narrow, curved ridges); it does
+  not converge fully. To do.
+- Screening is not reliable yet: the true candidate (3:2 outer wide) got 315.6 (handoff run, rank 1), 3464.5
+  (free bounded geometry, rank 14), 3316.0 (configured geometry, 8 processes, rank 18) and 709.4 (the same with
+  1 process): a single short prefit per candidate is luck-dependent. To do.
+
 ## Open problem and options (step 2b)
 
 The prefit must search the perturber geometry without making the search space unmanageable. Options:
