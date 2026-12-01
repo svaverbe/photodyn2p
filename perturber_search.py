@@ -119,6 +119,12 @@ def run_candidate(cfg_path, cfg, pert, cand, k, outroot, a, stage="screen", npro
         pop, mi, top, pol = a.refine_popsize, a.refine_maxiter, a.refine_top, a.refine_polish
     c["search"] = dict(c.get("search") or {}, enabled=True, popsize=pop, maxiter=mi, seed=a.seed, top=top,
                        polish_nfev=pol, checkpoint="prefit_checkpoint.npz")
+    if geometry is None and stage in ("screen", "refine"):     # geometry of the perturber in screening/refinement
+        sg = a.screen_geometry
+        if sg == "config":
+            c["search"]["free_nontransiting_geometry"] = False
+        elif sg != "free":
+            geometry = [float(u) for u in sg.split(",")]
     if geometry is not None:
         c["search"]["fix_geometry"] = {pert: [float(geometry[0]), float(geometry[1])]}
     if init:
@@ -143,7 +149,7 @@ def run_candidate(cfg_path, cfg, pert, cand, k, outroot, a, stage="screen", npro
     r = subprocess.run([sys.executable, os.path.join(HERE, "photodyn2p.py"), cp, "--prefit-only",
                         "--nproc", str(nproc or a.nproc)], capture_output=True, text=True)
     res = dict(cand, outdir=od, seconds=round(time.time() - t0, 1), total=None)
-    if geometry is not None:
+    if geometry is not None and stage == "grid":
         res["grid_point"] = [float(geometry[0]), float(geometry[1])]
     try:
         pr = json.load(open(os.path.join(od, "prefit_results.json")))
@@ -178,6 +184,11 @@ def main():
     ap.add_argument("--refine-maxiter", type=int, default=250)
     ap.add_argument("--refine-top", type=int, default=4)
     ap.add_argument("--refine-polish", type=int, default=200)
+    ap.add_argument("--screen-geometry", default="config", metavar="config|free|I_MUT,PSI",
+                    help="geometry of the perturber in the screening and refinement: 'config' = its cos i and "
+                         "dOm = 0 from the configuration, fixed (default); 'free' = searched (i_mut, psi); "
+                         "'I_MUT,PSI' = fixed at this mutual inclination and tilt direction [deg]. The geometry "
+                         "search (--geometry-grid) frees it afterwards.")
     ap.add_argument("--geometry-grid", type=int, default=0, metavar="K",
                     help="geometry search for the K best candidates: grid over (i_mut, psi), then a full prefit")
     ap.add_argument("--grid-imut", type=int, default=5, help="number of i_mut values (within the prior bounds)")
