@@ -90,6 +90,27 @@ configuration gives no period for c.
 - But the larger search space is harder: a full refinement with 12 free parameters (Delta Omega over
   -180..180 deg, cos i over its full range) ended at 274.4, with unrealistic eccentricities (0.27).
 
+## Step 2b — work in progress
+
+**Step 2b.1 — bounded geometry (done).**
+- Prior: the mutual inclination of a planet relative to the reference (first transiting) planet must lie within
+  `i_mut_bounds` (per planet, [deg]); default for non-transiting planets `i_mut_bounds_nontransiting` =
+  [0, 15] (null: no bound). A hard box, so the posterior density inside it is unchanged. It applies to the full
+  model (ML, MCMC) and to the prefit.
+- Prefit: with `search.geometry = "mutual"` (default) the geometry of a non-transiting planet is searched as
+  i_mut (within its prior bounds) and the tilt direction psi in [-180, 180) relative to the reference orbit
+  (psi = 0: i = i_ref + i_mut at the same node; psi = 90: tilt along the node), converted to cos i and dOm
+  for the model (`geometry_from_mutual` / `mutual_from_geometry`; round trip exact to 1e-10 deg). The model
+  parameters stay cos i and dOm, so start files and chains remain valid. `"direct"` searches cos i and dOm as
+  before. `search.fix_geometry = {planet: [i_mut, psi]}` fixes the geometry in the prefit (for a staged search).
+  `prefit_results.json` gives i_mut, psi, cos i and dOm per solution (`geometry`).
+- example_2p_hidden: truth at i_mut = 9.11 deg, psi = 167.5 deg; prefit objective at the truth unchanged
+  (110.68; 1000922.6 with the geometry fixed at the configured cos i = 0.25, dOm = 0).
+- Mutual inclination of the non-transiting planets of the examples (truth): example2_ttv_nontransiting 4.7 deg,
+  example_3p_2tr1nt (d relative to b) 5.4 deg, example_2p_hidden 9.1 deg: all inside the default bound.
+- Regression (eval at the truth, unchanged): example1 325.60, example2 180.56, example3 -7048.98,
+  example_3p_2tr1nt 486.40, example_2p_hidden 407.33 (window config), TOI-3686 -80467.84.
+
 ## Open problem and options (step 2b)
 
 The prefit must search the perturber geometry without making the search space unmanageable. Options:

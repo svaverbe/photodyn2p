@@ -71,6 +71,8 @@ DEFAULT_CONFIG = {
     "star": {"mstar": [1.0, 0.1], "rstar": [1.0, 0.05]},          # Gaussische priors [Msun], [Rsun]
     "planets": [],
     "dOm_bounds": None,                # default [-45, 45] if both transit, otherwise [-180, 180]
+    "i_mut_bounds_nontransiting": [0.0, 15.0],   # prior: mutual inclination [deg] of every non-transiting planet
+                                       # relative to the reference (first transiting) planet; null = no bound
     "free_ecc": True,
     "ecc_max": 0.5,
     "b_max": 1.0,                      # bound |b| for transiting planets
@@ -83,7 +85,10 @@ DEFAULT_CONFIG = {
     # prefit (as toi3686_ttv_prefit.py): DE + polishing on a cheap objective; b/cos i, dOm, M*, R* fixed
     "search": {"enabled": True, "popsize": 15, "maxiter": 400, "seed": 1, "strategy": "best1bin",
                "phase_window": 0.15, "init_json": [], "checkpoint": "prefit_checkpoint.npz", "top": 10,
-               "polish_nfev": 150, "rv_term": "auto", "phot_weight": 1.0, "free_geometry": False},
+               "polish_nfev": 150, "rv_term": "auto", "phot_weight": 1.0, "free_geometry": False,
+               "free_nontransiting_geometry": True,   # search cos i and node of non-transiting planets
+               "geometry": "mutual",          # ... as (i_mut, psi) relative to the reference planet, or "direct"
+               "fix_geometry": {}},           # {planet: [i_mut, psi]} [deg]: geometry fixed in the prefit
     "optimize": {"maxiter_nuis": 50, "maxiter": 400},
     "mcmc": {"enabled": False, "nwalkers": 0, "steps": 3000, "init_hessian": True, "backend": "chain.h5",
              "burn": None},
@@ -104,6 +109,8 @@ DEFAULT_PLANET = {
     "b": 0.3,                          # starting impact parameter (transiting)
     "cosi": 0.0,                       # starting cos i (non-transiting)
     "forbid_transit": True,            # non-transiting: |b| < 1 forbidden
+    "i_mut_bounds": None,              # prior bounds [deg] on the mutual inclination relative to the reference
+                                       # planet (default: i_mut_bounds_nontransiting for non-transiting planets)
     "ecosw": 0.0, "esinw": 0.0,        # startwaarden
     "P_bounds": None,                  # explicit bounds of the osculating P [d] (otherwise P*(1 -+ P_range))
     "phase_window": None,              # prefit: half-width of the phase window (default search.phase_window)
@@ -214,6 +221,36 @@ def mutual_inclination(i1, i2, dOm):
     i1, i2, dOm = np.radians(i1), np.radians(i2), np.radians(dOm)
     c = np.cos(i1) * np.cos(i2) + np.sin(i1) * np.sin(i2) * np.cos(dOm)
     return float(np.degrees(np.arccos(np.clip(c, -1.0, 1.0))))
+
+
+def _orbit_frame(i_deg, Om_deg):
+    """Orbit normal n and two unit vectors perpendicular to it (e1 along increasing i, e2 along increasing
+    Omega), in sky coordinates with the observer along +z; consistent with mutual_inclination."""
+    i, O = np.radians(i_deg), np.radians(Om_deg)
+    n = np.array([np.sin(i) * np.sin(O), -np.sin(i) * np.cos(O), np.cos(i)])
+    e1 = np.array([np.cos(i) * np.sin(O), -np.cos(i) * np.cos(O), -np.sin(i)])
+    e2 = np.array([np.cos(O), np.sin(O), 0.0])
+    return n, e1, e2
+
+
+def geometry_from_mutual(i_ref, Om_ref, i_mut, psi):
+    """(i, Omega) [deg] of an orbit at mutual inclination i_mut [deg] to the reference orbit (i_ref, Om_ref);
+    psi [deg] is the direction of the tilt (0: i = i_ref + i_mut, same node; 90: tilt along the node)."""
+    n, e1, e2 = _orbit_frame(i_ref, Om_ref)
+    m, ps = np.radians(i_mut), np.radians(psi)
+    n2 = np.cos(m) * n + np.sin(m) * (np.cos(ps) * e1 + np.sin(ps) * e2)
+    i2 = float(np.degrees(np.arccos(np.clip(n2[2], -1.0, 1.0))))
+    O2 = float(np.degrees(np.arctan2(n2[0], -n2[1]))) if np.hypot(n2[0], n2[1]) > 1e-12 else 0.0
+    return i2, O2
+
+
+def mutual_from_geometry(i_ref, Om_ref, i, Om):
+    """Inverse of geometry_from_mutual: (i_mut, psi) [deg]."""
+    n, e1, e2 = _orbit_frame(i_ref, Om_ref)
+    n2 = _orbit_frame(i, Om)[0]
+    i_mut = float(np.degrees(np.arccos(np.clip(n @ n2, -1.0, 1.0))))
+    psi = float(np.degrees(np.arctan2(n2 @ e2, n2 @ e1))) if i_mut > 1e-9 else 0.0
+    return i_mut, psi
 
 
 def rotation_kernel(ln_sig, ln_Prot, ln_Q0, ln_dQ, f_gp):
@@ -503,6 +540,17 @@ class Problem:
         self.pl = {p["name"]: p for p in self.planets}
         self.free_ecc, self.ecc_max = bool(cfg["free_ecc"]), float(cfg["ecc_max"])
         self.ref_tag = next(p["name"] for p in self.planets if p["transiting"])   # b >= 0 for this planet
+        # prior bounds on the mutual inclination relative to the reference planet (non-transiting planets by
+        # default: compact systems are nearly coplanar, and the TTVs depend strongly on this geometry)
+        self.imut_bounds = {}
+        for p in self.planets:
+            if p["name"] == self.ref_tag:
+                continue
+            bnd = p.get("i_mut_bounds")
+            if bnd is None and not p["transiting"]:
+                bnd = cfg.get("i_mut_bounds_nontransiting")
+            if bnd is not None:
+                self.imut_bounds[p["name"]] = (float(bnd[0]), float(bnd[1]))
         ms0, ss0 = cfg["star"]["mstar"]
         rs0, sr0 = cfg["star"]["rstar"]
         self.mstar_prior, self.rstar_prior = (float(ms0), float(ss0)), (float(rs0), float(sr0))
@@ -729,6 +777,11 @@ class Problem:
         for pl in self.planets:
             if not pl["transiting"] and pl["forbid_transit"] and abs(d["bconj_" + pl["name"]]) < 1.0:
                 return -np.inf
+        r = self.ref_tag
+        for tag, (lo, hi) in self.imut_bounds.items():
+            im = mutual_inclination(d["i_" + r], d["i_" + tag], d["dOm_" + tag] - d["dOm_" + r])
+            if not lo <= im <= hi:
+                return -np.inf
         lp = -0.5 * ((p["mstar"] - self.mstar_prior[0]) / self.mstar_prior[1]) ** 2
         lp += -0.5 * ((p["rstar"] - self.rstar_prior[0]) / self.rstar_prior[1]) ** 2
         for pl in self.planets:
@@ -953,16 +1006,34 @@ class Prefit:
         if sc.get("free_geometry", False):
             self.free += [i for i, n in enumerate(prob.names)
                           if n.startswith(("b_", "cosi_", "dOm")) or n in ("mstar", "rstar")]
-        elif sc.get("free_nontransiting_geometry", True):
-            # cos i and the node of a non-transiting planet are not known from transits, and the TTVs of the
-            # other planets can depend strongly on them: search them (version 2)
+        # geometry of non-transiting planets: cos i and the node are not known from transits, and the TTVs of
+        # the other planets can depend strongly on them. With geometry = "mutual" they are searched as the
+        # mutual inclination i_mut (within the prior bounds) and tilt direction psi relative to the reference
+        # planet, so that the bound on i_mut is a simple box; "direct" searches cos i and dOm themselves.
+        # search.fix_geometry = {planet: [i_mut, psi]} fixes them (staged search of perturber_search.py).
+        self.geo = {}                               # tag -> dict(fixed=(i_mut, psi) or None)
+        fixg = sc.get("fix_geometry") or {}
+        if not sc.get("free_geometry", False) and (sc.get("free_nontransiting_geometry", True) or fixg):
             for p in prob.planets:
-                if not p["transiting"]:
-                    self.free.append(prob.idx("cosi_" + p["name"]))
-                    if p["name"] != prob.tags[0]:
-                        self.free.append(prob.idx(dom_name(prob.tags, p["name"])))
+                tag = p["name"]
+                if p["transiting"]:
+                    continue
+                mutual = (sc.get("geometry", "mutual") == "mutual" or tag in fixg) and tag != prob.tags[0]
+                if mutual:
+                    self.geo[tag] = dict(fixed=tuple(float(u) for u in fixg[tag]) if tag in fixg else None)
+                elif sc.get("free_nontransiting_geometry", True):
+                    self.free.append(prob.idx("cosi_" + tag))
+                    if tag != prob.tags[0]:
+                        self.free.append(prob.idx(dom_name(prob.tags, tag)))
         self.free = np.array(sorted(set(self.free), key=self.free.index) if self.free else [], int)
         self.names = [prob.names[i] for i in self.free]
+        self.kdir = np.arange(len(self.free))       # positions of the model parameters in the prefit vector
+        self.kgeo = {}                              # tag -> (position of i_mut, position of psi)
+        for tag, g in self.geo.items():
+            if g["fixed"] is None:
+                self.kgeo[tag] = (len(self.names), len(self.names) + 1)
+                self.names += ["imut_" + tag, "psi_" + tag]
+        self.nv = len(self.names)
         x0 = prob.x0.copy()
         for i, n in zip(self.free, self.names):
             l, h = prob.lo[i], prob.hi[i]
@@ -982,9 +1053,18 @@ class Prefit:
                 l, h = -em, em
             lo.append(l)
             hi.append(h)
+        for tag in self.kgeo:                       # i_mut within its prior bounds, psi over the full circle
+            ilo, ihi = prob.imut_bounds.get(tag, (0.0, 180.0))
+            lo += [ilo, -180.0]
+            hi += [ihi, 180.0]
         self.lo, self.hi = np.array(lo), np.array(hi)
+        self.typ = np.r_[[prob.typ[i] for i in self.free], [0.2 for _ in range(2 * len(self.kgeo))]]
         self.x_fixed = x0
-        self.wrap = np.array([n.startswith("phi_") for n in self.names])
+        # periodic coordinates: phase (period 1, base 0) and psi (period 360 deg, base -180)
+        self.per = np.array([1.0 if n.startswith("phi_") else 360.0 if n.startswith("psi_") else 0.0
+                             for n in self.names])
+        self.base = np.array([-180.0 if n.startswith("psi_") else 0.0 for n in self.names])
+        self.wrap = self.per > 0
         self.ecut = {p["name"]: float(p["ecc_search"][1]) for p in prob.planets}
         # --- RV-term -------------------------------------------------------------------------------------
         self.rv_prior = {}
@@ -1011,9 +1091,17 @@ class Prefit:
         for p in prob.planets:
             if p.get("segment_times"):
                 self.load_segment_times(p["name"], resolve(cfg, p["segment_times"]), p)
-        print(f"Prefit: {len(self.free)} free parameters ({', '.join(self.names)}); fixed: b/cos i, dOm, M*, R*"
+        print(f"Prefit: {self.nv} free parameters ({', '.join(self.names)}); fixed: b/cos i, dOm, M*, R*"
               f"{' (except with free_geometry)' if sc.get('free_geometry') else ''}"
-              f"{'; free: cos i and node of non-transiting planets' if (not sc.get('free_geometry') and sc.get('free_nontransiting_geometry', True) and any(not p['transiting'] for p in prob.planets)) else ''}")
+              f"{'; free: cos i and node of non-transiting planets' if any(prob.idx('cosi_' + t) in self.free for t in prob.tags if not prob.pl[t]['transiting'] and not sc.get('free_geometry')) else ''}")
+        for tag, g in self.geo.items():
+            ilo, ihi = prob.imut_bounds.get(tag, (0.0, 180.0))
+            if g["fixed"] is None:
+                print(f"  geometry {tag}: i_mut in [{ilo:g}, {ihi:g}] deg and tilt direction psi relative to "
+                      f"{prob.ref_tag} (-> cos i, dOm)")
+            else:
+                print(f"  geometry {tag}: fixed at i_mut = {g['fixed'][0]:g} deg, psi = {g['fixed'][1]:g} deg "
+                      f"relative to {prob.ref_tag}")
         for tag, d in self.tt.items():
             Pl, Tl = d["lin"]
             chi = float(np.sum(((d["t"] - (Tl + d["n"] * Pl)) / d["s"]) ** 2))
@@ -1111,12 +1199,39 @@ class Prefit:
                                         float(pl.get("segment_halfwidth", 13.0)))
 
     # --- model ------------------------------------------------------------------------------------------------
+    def wrapped(self, v):
+        v = np.array(v, float)
+        w = self.wrap
+        v[w] = v[w] - self.per[w] * np.floor((v[w] - self.base[w]) / self.per[w])
+        return v
+
     def full(self, v):
         x = self.x_fixed.copy()
-        v = np.array(v, float)
-        v[self.wrap] = v[self.wrap] % 1.0
-        x[self.free] = v
+        v = self.wrapped(v)
+        x[self.free] = v[self.kdir]
+        if self.geo:                                # (i_mut, psi) -> cos i, dOm relative to the reference orbit
+            prob = self.prob
+            with np.errstate(over="ignore", invalid="ignore", divide="ignore"):
+                _, d, _ = prob.derive(x)
+            r = prob.ref_tag
+            for tag, g in self.geo.items():
+                im, ps = g["fixed"] if g["fixed"] is not None else (v[self.kgeo[tag][0]], v[self.kgeo[tag][1]])
+                i2, O2 = geometry_from_mutual(d["i_" + r], d["dOm_" + r], im, ps)
+                x[prob.idx("cosi_" + tag)] = np.cos(np.radians(i2))
+                x[prob.idx(dom_name(prob.tags, tag))] = O2
         return x
+
+    def geometry_of(self, x):
+        """(i_mut, psi, cos i, dOm) per searched non-transiting planet, for a full parameter vector x."""
+        prob = self.prob
+        _, d, _ = prob.derive(x)
+        r = prob.ref_tag
+        out = {}
+        for tag in self.geo:
+            im, ps = mutual_from_geometry(d["i_" + r], d["dOm_" + r], d["i_" + tag], d["dOm_" + tag])
+            out[tag] = dict(i_mut=im, psi=ps, cosi=float(x[prob.idx("cosi_" + tag)]),
+                            dOm=float(x[prob.idx(dom_name(prob.tags, tag))]))
+        return out
 
     def components(self, v):
         prob = self.prob
@@ -1187,7 +1302,7 @@ class Prefit:
     def residual_vector(self, q):
         """For least_squares: free parameters + one depth per planet with a photometric term."""
         nA = len(self.phot_tags)
-        v, A = q[:len(self.free)], dict(zip(self.phot_tags, q[len(self.free):]))
+        v, A = q[:self.nv], dict(zip(self.phot_tags, q[self.nv:]))
         n = sum(len(t["t"]) for t in self.tt.values()) + len(self.rv_prior) + \
             sum(len(ph["t"]) for ph in self.phot) * (1 if nA else 0) + 2 * len(self.segt) + \
             (len(self.prob.rv.t) if self.rv_mode == "profiled" else 0)
@@ -1238,7 +1353,9 @@ class Prefit:
                 if e:
                     r.update(P_mean=e["P"], TTV_halfamp_h=e["oc_halfamp_min"] / 60)
             dg[tag] = r
-        dg["x"] = dict(zip(self.names, map(float, self.full(v)[self.free])))
+        dg["x"] = dict(zip(self.names, map(float, self.wrapped(v))))
+        if self.geo:
+            dg["geometry"] = self.geometry_of(self.full(v))
         return dg
 
     def start_vector(self, v, dg):
@@ -1251,10 +1368,14 @@ class Prefit:
 
     def vector_from_start(self, path):
         x = apply_start(self.prob, self.x_fixed.copy(), path, self.prob.cfg, quiet=True)
-        v = x[self.free].copy()
-        for k, n in enumerate(self.names):              # put the phase inside the search window
-            if self.wrap[k]:
-                v[k] = v[k] + np.round((0.5 * (self.lo[k] + self.hi[k]) - v[k]))
+        v = np.empty(self.nv)
+        v[self.kdir] = x[self.free]
+        if self.kgeo:
+            geo = self.geometry_of(x)
+            for tag, (ki, kp) in self.kgeo.items():
+                v[ki], v[kp] = geo[tag]["i_mut"], geo[tag]["psi"]
+        for k in np.flatnonzero(self.wrap):             # put the phase (psi) inside the search window
+            v[k] = v[k] + self.per[k] * np.round((0.5 * (self.lo[k] + self.hi[k]) - v[k]) / self.per[k])
         return np.clip(v, self.lo, self.hi)
 
 
@@ -1341,7 +1462,7 @@ def run_prefit(prob, out, nproc=1):
         nA = len(pre.phot_tags)
         lo = np.r_[pre.lo, np.zeros(nA)]
         hi = np.r_[pre.hi, np.full(nA, 1.5)]
-        typ = np.array([prob.typ[i] for i in pre.free])
+        typ = pre.typ
         xs = np.r_[np.maximum(typ, 1e-6) * 5, np.full(nA, 0.05)]
         print(f"\nPolishing {len(picked)} solutions (max. {sc.get('polish_nfev', 150)} evaluations each):",
               flush=True)
@@ -1351,10 +1472,10 @@ def run_prefit(prob, out, nproc=1):
             q0 = np.clip(np.r_[pop[i], np.maximum(A0, 0.05)], lo + 1e-9, hi - 1e-9)
             r = least_squares(pre.residual_vector, q0, bounds=(lo, hi), x_scale=xs, diff_step=1e-6,
                               max_nfev=int(sc.get("polish_nfev", 150)))
-            dg = pre.diagnose(r.x[:len(pre.free)])
+            dg = pre.diagnose(r.x[:pre.nv])
             if dg is None:
                 continue
-            dg["_v"] = r.x[:len(pre.free)]
+            dg["_v"] = r.x[:pre.nv]
             results.append(dg)
             print(f"  {len(results)}/{len(picked)}: total {dg['total']:.1f}", flush=True)
     finally:
