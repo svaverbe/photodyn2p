@@ -172,6 +172,21 @@ configuration gives no period for c.
   The two mirror modes differ by 0.7 in ln p: a real near-degeneracy. Both are above the truth (407.33).
 - Regression (eval at the truth) unchanged: 325.60, 180.56, -7048.98, 486.40, 407.33, -80467.84.
 
+**State at the end of 2026-12-01 (resume here).**
+- Running (detached, survives the session): end-to-end test in `/mnt/d/EXPLORE/TOI3686/photodyn2p/runs_step2b`
+  (`run_e2e.sh`, log `examples_nplanet/example_2p_hidden/e2e.log`, ends with `E2E_DONE` in `e2e_wrap.log`;
+  started 20:56, expected ~80 min). It reuses the 3-seed screening (`scr_config/`, true candidate rank 1) and
+  runs `--refine-only --geometry-grid 3 --ml`. Check: does 3:2 outer wide win the geometry search, and does
+  the ML fit (with restarts) reach ln p ~423 with m_c ~0.12-0.13 M_J?
+- Next:
+  1. evaluate that run; document it here;
+  2. re-check example_3p_2tr1nt prefit + ML (m_d = 0.35 M_J), since the prefit geometry default changed
+     (mutual, bounded) and ML now restarts;
+  3. decide with the user whether exoplanetpie/PhotoDyn.py calls the search with `--geometry-grid 3 --ml`
+     (now `--refine 2`; runtime would grow to ~2 h on 8 CPUs) and update its help page together;
+  4. Kepler-88.
+- Later: GUI option for the bounds of all fit parameters (including `i_mut_bounds`).
+
 ## Open problem and options (step 2b)
 
 The prefit must search the perturber geometry without making the search space unmanageable. Options:
