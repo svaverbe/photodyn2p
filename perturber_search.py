@@ -16,7 +16,13 @@ amplitude, other planets, RVs). This tool
      resolution of the data (|dP'| = P'^2 / (a T) for a baseline T, times --window-factor);
   3. runs the photodyn prefit (global search + polishing) once per candidate, with the period of the
      perturber restricted to that window, and ranks the candidates by their prefit total;
-  4. writes perturber_search.md / .json and the start file of the best candidate (best_start.json).
+  4. optionally (--geometry-grid) searches the orbital orientation of the perturber for the best candidate(s):
+     a grid over the mutual inclination i_mut (within its prior bounds) and the tilt direction psi relative to
+     the transiting planet, with a short prefit per grid point at that fixed geometry (in parallel), then a
+     full prefit with the geometry free, started from the best grid solutions. The TTVs can depend strongly
+     on this geometry, and a free search over it alone tends to stall in a wrong mode;
+  5. writes perturber_search.md / .json and the start file of the best candidate (best_start.json), and with
+     --ml runs the maximum-likelihood fit from it (ml/).
 
 The configuration must contain the transiting planet(s) and one non-transiting planet: the perturber. Its
 period in the configuration is ignored. Choose its cos i (start) large enough that it does not transit for
@@ -96,7 +102,10 @@ def candidates(P, S, T, resonances, sides, window_factor):
     return out
 
 
-def run_candidate(cfg_path, cfg, pert, cand, k, outroot, a, stage="screen", nproc=None):
+def run_candidate(cfg_path, cfg, pert, cand, k, outroot, a, stage="screen", nproc=None, geometry=None,
+                  init=None, subdir=None):
+    """One prefit for a candidate period window. stage: screen | refine | grid (geometry fixed at
+    geometry = (i_mut, psi)) | geometry (geometry free, population seeded with the start files `init`)."""
     c = copy.deepcopy(cfg)
     for p in c["planets"]:
         if p["name"] == pert:
@@ -104,12 +113,19 @@ def run_candidate(cfg_path, cfg, pert, cand, k, outroot, a, stage="screen", npro
             p["P_bounds"] = cand["window"]
     if stage == "screen":
         pop, mi, top, pol = a.screen_popsize, a.screen_maxiter, a.screen_top, a.screen_polish
+    elif stage == "grid":
+        pop, mi, top, pol = a.grid_popsize, a.grid_maxiter, a.grid_top, a.grid_polish
     else:
         pop, mi, top, pol = a.refine_popsize, a.refine_maxiter, a.refine_top, a.refine_polish
     c["search"] = dict(c.get("search") or {}, enabled=True, popsize=pop, maxiter=mi, seed=a.seed, top=top,
                        polish_nfev=pol, checkpoint="prefit_checkpoint.npz")
-    tag = "cand" if stage == "screen" else "refine"
-    od = os.path.join(outroot, f"{tag}{k:02d}_{cand['resonance'].replace(':', '-')}_{cand['side']}_{cand['sign']}")
+    if geometry is not None:
+        c["search"]["fix_geometry"] = {pert: [float(geometry[0]), float(geometry[1])]}
+    if init:
+        c["search"]["init_json"] = [os.path.abspath(p) for p in init]
+    tag = {"screen": "cand", "refine": "refine", "grid": "grid", "geometry": "geom"}[stage]
+    od = os.path.join(outroot, subdir or
+                      f"{tag}{k:02d}_{cand['resonance'].replace(':', '-')}_{cand['side']}_{cand['sign']}")
     os.makedirs(od, exist_ok=True)
     c["outdir"] = os.path.abspath(od)
     base = os.path.dirname(os.path.abspath(cfg_path))
@@ -127,11 +143,15 @@ def run_candidate(cfg_path, cfg, pert, cand, k, outroot, a, stage="screen", npro
     r = subprocess.run([sys.executable, os.path.join(HERE, "photodyn2p.py"), cp, "--prefit-only",
                         "--nproc", str(nproc or a.nproc)], capture_output=True, text=True)
     res = dict(cand, outdir=od, seconds=round(time.time() - t0, 1), total=None)
+    if geometry is not None:
+        res["grid_point"] = [float(geometry[0]), float(geometry[1])]
     try:
         pr = json.load(open(os.path.join(od, "prefit_results.json")))
         best = (pr.get("results") or pr)[0]
         res.update(total=float(best["total"]), solution={t: best.get(t) for t in [p["name"] for p in c["planets"]]},
                    P_pert=float(best["x"]["P_" + pert]))
+        if best.get("geometry", {}).get(pert):
+            res["geometry"] = best["geometry"][pert]
     except Exception as e:                       # failed run: keep the log tail
         res["error"] = f"{e}; " + r.stdout[-400:] + r.stderr[-400:]
     return res
@@ -158,6 +178,16 @@ def main():
     ap.add_argument("--refine-maxiter", type=int, default=250)
     ap.add_argument("--refine-top", type=int, default=4)
     ap.add_argument("--refine-polish", type=int, default=200)
+    ap.add_argument("--geometry-grid", type=int, default=0, metavar="K",
+                    help="geometry search for the K best candidates: grid over (i_mut, psi), then a full prefit")
+    ap.add_argument("--grid-imut", type=int, default=5, help="number of i_mut values (within the prior bounds)")
+    ap.add_argument("--grid-psi", type=int, default=8, help="number of psi values over 360 deg")
+    ap.add_argument("--grid-popsize", type=int, default=10)
+    ap.add_argument("--grid-maxiter", type=int, default=60)
+    ap.add_argument("--grid-top", type=int, default=2)
+    ap.add_argument("--grid-polish", type=int, default=120)
+    ap.add_argument("--grid-best", type=int, default=3, help="grid solutions that seed the full prefit")
+    ap.add_argument("--ml", action="store_true", help="maximum-likelihood fit from best_start.json (in ml/)")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--nproc", type=int, default=4)
     ap.add_argument("--outdir", default="perturber_search")
@@ -251,8 +281,20 @@ def main():
         ok = sorted([r for r in refined if r["total"] is not None], key=lambda r: r["total"]) + \
             [dict(r, stage="screen") for r in ok[a.refine:]]
         results = ok
+    if a.geometry_grid:
+        geo = [geometry_search(a, cfg, pert_cfg=pl[a.perturber], cand=r, k=i) for i, r in
+               enumerate(ok[:a.geometry_grid])]
+        done = [g for g in geo if g["total"] is not None]      # a failed geometry search keeps the candidate
+        ok = sorted(done, key=lambda r: r["total"]) + [r for r in ok if all(r is not g.get("_from") for g in done)]
+        for g in geo:
+            g.pop("_from", None)
+        results = ok
     for r in ok:
         r["flag"] = flag(r)
+        if r.get("geometry"):
+            g = r["geometry"]
+            r["flag"] = (r["flag"] + "; " if r["flag"] else "") + \
+                f"i_mut {g['i_mut']:.1f}, psi {g['psi']:.0f} deg (cos i {g['cosi']:.3f}, dOm {g['dOm']:.1f})"
     lines = [f"# Perturber search for planet {a.perturber}", "",
              f"Transiting planet {tr}: {len(t)} mid-times over {T:.0f} d; linear P = {P:.6f} d; "
              f"super-period(s) S = " + ", ".join(f"{S:.1f} d" for S in S_list) + ".", "",
@@ -266,8 +308,9 @@ def main():
                      f"{r.get('flag', '')} |")
     lines += ["", "Lower is better; a difference of a few units is not decisive. 'e at bound': the eccentricity of "
                   "a planet is near the edge of the search box, usually a wrong period compensated by an extreme "
-                  "orbit. Compare refined candidates (stage 'refined') only with each other: a screening total is "
-                  "an upper limit."]
+                  "orbit. Compare refined candidates (stage 'refined' or 'geometry') only with each other: a screening "
+                  "total is an upper limit. Stage 'geometry': grid over the orientation of the perturber (i_mut, "
+                  "psi relative to the transiting planet) followed by a full prefit with the geometry free."]
     open(os.path.join(a.outdir, "perturber_search.md"), "w").write("\n".join(lines) + "\n")
     if not a.refine_only:
         json.dump(dict(transiting=tr, perturber=a.perturber, S=S_list, P_linear=P, baseline=T, results=results),
@@ -281,6 +324,64 @@ def main():
             import shutil
             shutil.copy(src, os.path.join(a.outdir, "best_start.json"))
     print("\n" + "\n".join(lines))
+    if a.ml and ok:
+        od = os.path.join(a.outdir, "ml")
+        print(f"\nmaximum-likelihood fit from best_start.json -> {od}", flush=True)
+        subprocess.run([sys.executable, os.path.join(HERE, "photodyn2p.py"), os.path.join(ok[0]["outdir"], "config.json"),
+                        "--start-json", os.path.abspath(os.path.join(a.outdir, "best_start.json")),
+                        "--outdir", os.path.abspath(od), "--no-mcmc", "--nproc", str(a.nproc)])
+
+
+def geometry_search(a, cfg, pert_cfg, cand, k):
+    """Staged search of the orientation of the perturber for one candidate: a grid over (i_mut, psi) with a
+    short prefit per point at fixed geometry (in parallel, one process each), then a full prefit with the
+    geometry free, seeded with the best grid solutions."""
+    from concurrent.futures import ThreadPoolExecutor
+    keys = ("resonance", "side", "sign", "P", "window", "ratio", "S")
+    cd = {key: cand[key] for key in keys}
+    bnd = pert_cfg.get("i_mut_bounds") or cfg.get("i_mut_bounds_nontransiting") or [0.0, 15.0]
+    lo, hi = float(bnd[0]), float(bnd[1])
+    imuts = [lo + (hi - lo) * (i + 0.5) / a.grid_imut for i in range(a.grid_imut)]
+    psis = [-180.0 + 360.0 * j / a.grid_psi for j in range(a.grid_psi)]
+    pts = [(im, ps) for im in imuts for ps in psis]
+    name = f"geo{k:02d}_{cd['resonance'].replace(':', '-')}_{cd['side']}_{cd['sign']}"
+    root = os.path.join(a.outdir, name)
+    print(f"\ngeometry search for {cd['resonance']} {cd['side']} ({cd['sign']}): {len(pts)} grid points "
+          f"(i_mut {', '.join(f'{v:.1f}' for v in imuts)} deg x psi {', '.join(f'{v:.0f}' for v in psis)} deg), "
+          f"{a.nproc} in parallel ...", flush=True)
+    t0 = time.time()
+    with ThreadPoolExecutor(a.nproc) as ex:
+        futs = [ex.submit(run_candidate, a.config, cfg, a.perturber, cd, j, root, a, "grid", 1, pt, None,
+                          f"grid_i{pt[0]:05.2f}_psi{pt[1]:+04.0f}") for j, pt in enumerate(pts)]
+        grid = [f.result() for f in futs]
+    print(f"  grid done ({time.time() - t0:.0f} s); total per grid point (rows i_mut, columns psi; '-': no "
+          "solution, e.g. the perturber transits):")
+    tab = {tuple(g["grid_point"]): g["total"] for g in grid}
+    print("    i_mut \\ psi " + "".join(f"{p:>9.0f}" for p in psis))
+    for im in imuts:
+        print(f"    {im:9.1f}   " + "".join(f"{tab[(im, p)]:9.1f}" if tab[(im, p)] is not None else f"{'-':>9s}"
+                                        for p in psis))
+    good = sorted([g for g in grid if g["total"] is not None], key=lambda g: g["total"])
+    json.dump(dict(candidate=cd, grid=grid), open(os.path.join(root, "grid.json"), "w"), indent=2, default=str)
+    if not good:
+        print("  no grid point gave a solution")
+        return dict(cd, total=None, _from=cand)
+    init = [os.path.join(g["outdir"], "prefit_start.json") for g in good[:a.grid_best]]
+    print(f"  best grid points: " + "; ".join(f"i_mut {g['grid_point'][0]:.1f}, psi {g['grid_point'][1]:.0f}: "
+                                              f"{g['total']:.1f}" for g in good[:a.grid_best]))
+    print(f"  full prefit with free geometry (popsize {a.refine_popsize}, {a.refine_maxiter} generations), seeded "
+          f"with these ...", flush=True)
+    r = run_candidate(a.config, cfg, a.perturber, cd, k, root, a, "geometry", a.nproc, None, init, "full")
+    r.update(stage="geometry", best_grid=[dict(point=g["grid_point"], total=g["total"]) for g in good[:a.grid_best]],
+             _from=cand)
+    if r["total"] is None:
+        print(f"  full prefit failed: {r.get('error', '')[:200]}")
+    else:
+        g = r.get("geometry", {})
+        print(f"  full prefit: total {r['total']:.1f}, P' = {r['P_pert']:.4f}, m = {r['solution'][a.perturber]['mass']:.3g}, "
+              f"i_mut {g.get('i_mut', float('nan')):.1f} deg, psi {g.get('psi', float('nan')):.0f} deg "
+              f"({r['seconds']:.0f} s)", flush=True)
+    return r
 
 
 def P2_period(p):
