@@ -103,7 +103,7 @@ def candidates(P, S, T, resonances, sides, window_factor):
 
 
 def run_candidate(cfg_path, cfg, pert, cand, k, outroot, a, stage="screen", nproc=None, geometry=None,
-                  init=None, subdir=None):
+                  init=None, subdir=None, seed=None):
     """One prefit for a candidate period window. stage: screen | refine | grid (geometry fixed at
     geometry = (i_mut, psi)) | geometry (geometry free, population seeded with the start files `init`)."""
     c = copy.deepcopy(cfg)
@@ -117,8 +117,11 @@ def run_candidate(cfg_path, cfg, pert, cand, k, outroot, a, stage="screen", npro
         pop, mi, top, pol = a.grid_popsize, a.grid_maxiter, a.grid_top, a.grid_polish
     else:
         pop, mi, top, pol = a.refine_popsize, a.refine_maxiter, a.refine_top, a.refine_polish
-    c["search"] = dict(c.get("search") or {}, enabled=True, popsize=pop, maxiter=mi, seed=a.seed, top=top,
-                       polish_nfev=pol, checkpoint="prefit_checkpoint.npz")
+    c["search"] = dict(c.get("search") or {}, enabled=True, popsize=pop, maxiter=mi, seed=a.seed if seed is None
+                       else seed, top=top, polish_nfev=pol, checkpoint="prefit_checkpoint.npz")
+    if stage == "grid" and a.grid_ecc:          # small eccentricity box: avoids the mass-eccentricity trap
+        for p in c["planets"]:
+            p["ecc_search"] = [a.grid_ecc, 1.125 * a.grid_ecc]
     if geometry is None and stage in ("screen", "refine"):     # geometry of the perturber in screening/refinement
         sg = a.screen_geometry
         if sg == "config":
@@ -198,6 +201,10 @@ def main():
     ap.add_argument("--grid-top", type=int, default=2)
     ap.add_argument("--grid-polish", type=int, default=120)
     ap.add_argument("--grid-best", type=int, default=3, help="grid solutions that seed the full prefit")
+    ap.add_argument("--grid-ecc", type=float, default=0.1,
+                    help="search box |e cos w|, |e sin w| of all planets in the grid prefits (0: as configured); "
+                         "the full prefit afterwards uses the configured box")
+    ap.add_argument("--grid-seeds", type=int, default=2, help="prefits (seeds) per grid point; the best counts")
     ap.add_argument("--ml", action="store_true", help="maximum-likelihood fit from best_start.json (in ml/)")
     ap.add_argument("--seed", type=int, default=1)
     ap.add_argument("--nproc", type=int, default=4)
@@ -357,14 +364,21 @@ def geometry_search(a, cfg, pert_cfg, cand, k):
     pts = [(im, ps) for im in imuts for ps in psis]
     name = f"geo{k:02d}_{cd['resonance'].replace(':', '-')}_{cd['side']}_{cd['sign']}"
     root = os.path.join(a.outdir, name)
-    print(f"\ngeometry search for {cd['resonance']} {cd['side']} ({cd['sign']}): {len(pts)} grid points "
+    print(f"\ngeometry search for {cd['resonance']} {cd['side']} ({cd['sign']}): {len(pts)} grid points x "
+          f"{a.grid_seeds} seed(s), e box {a.grid_ecc or 'as configured'} "
           f"(i_mut {', '.join(f'{v:.1f}' for v in imuts)} deg x psi {', '.join(f'{v:.0f}' for v in psis)} deg), "
           f"{a.nproc} in parallel ...", flush=True)
     t0 = time.time()
     with ThreadPoolExecutor(a.nproc) as ex:
         futs = [ex.submit(run_candidate, a.config, cfg, a.perturber, cd, j, root, a, "grid", 1, pt, None,
-                          f"grid_i{pt[0]:05.2f}_psi{pt[1]:+04.0f}") for j, pt in enumerate(pts)]
-        grid = [f.result() for f in futs]
+                          f"grid_i{pt[0]:05.2f}_psi{pt[1]:+04.0f}_s{sd}", sd)
+                for j, pt in enumerate(pts) for sd in range(a.seed, a.seed + a.grid_seeds)]
+        runs = [f.result() for f in futs]
+    grid = []                                   # best seed per grid point
+    for pt in pts:
+        rs = [r for r in runs if tuple(r["grid_point"]) == pt]
+        okr = [r for r in rs if r["total"] is not None]
+        grid.append(min(okr, key=lambda r: r["total"]) if okr else rs[0])
     print(f"  grid done ({time.time() - t0:.0f} s); total per grid point (rows i_mut, columns psi; '-': no "
           "solution, e.g. the perturber transits):")
     tab = {tuple(g["grid_point"]): g["total"] for g in grid}
