@@ -19,7 +19,11 @@ into exoplanetpie (P. Vuylsteke) as a photodynamical module. Target scenarios:
 
 Tests:
 - Regression, two planets: identical log-posterior to version 1.1 for synthetic example 1 (325.60), synthetic
-  example 3 (-7048.98) and TOI-3686 (-80479.68).
+  example 3 (-7048.98) and TOI-3686 (-80467.84; `examples_toi3686/toi3686_photodyn_check.json` with
+  start_bounds_ml.json, `--eval-only`; its `../../` paths resolve only when run from
+  `/mnt/d/EXPLORE/TOI3686/photodyn2p/examples_toi3686`). An earlier version of this file gave -80479.68:
+  that is the ML lnP of the old v3 run `run_global`, not the value of this check (version 1.1 on `main` also
+  gives -80467.84).
 - Three planets (`examples_nplanet/example_3p_2tr1nt`: b and c transiting near 2:1, d non-transiting outside
   c; mid-times of b and c, RVs): the global prefit (15 free parameters, 250 generations, ~10 min with 4
   processes) finds the true solution, including the mass and period of the non-transiting planet:
