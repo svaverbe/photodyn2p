@@ -14,8 +14,11 @@ amplitude, other planets, RVs). This tool
   1. fits a linear ephemeris to the mid-times of the transiting planet and finds S in a periodogram of the O-C;
   2. lists the candidate periods for the chosen resonances, each with a search window set by the frequency
      resolution of the data (|dP'| = P'^2 / (a T) for a baseline T, times --window-factor);
-  3. runs the photodyn prefit (global search + polishing) once per candidate, with the period of the
-     perturber restricted to that window, and ranks the candidates by their prefit total;
+  3. runs a short photodyn prefit (global search + polishing) per candidate and seed (--screen-seeds 3, all
+     runs in parallel, one process each; the best seed counts), with the period of the perturber restricted to
+     that window and a small eccentricity box (--screen-ecc 0.1), and ranks the candidates by their prefit
+     total. A single short search is luck-dependent, hence the seeds; the screening geometry is only
+     approximate, so pass the best 3-4 candidates to the geometry search;
   4. optionally (--geometry-grid) searches the orbital orientation of the perturber for the best candidate(s):
      a grid over the mutual inclination i_mut (within its prior bounds) and the tilt direction psi relative to
      the transiting planet, with a short prefit per grid point at that fixed geometry (in parallel), then a
@@ -32,6 +35,7 @@ available: they break the degeneracy between the mass and the eccentricity of th
 Usage:
   python perturber_search.py config.json --perturber c [--transiting b] [--resonances 2:1 3:2 4:3 5:4 3:1]
                              [--sides outer inner] [--screen-popsize 10 --screen-maxiter 60] [--nproc 4]
+  recommended:  python perturber_search.py config.json --perturber c --geometry-grid 3 --ml --nproc 8
 """
 import argparse
 import copy
@@ -119,9 +123,10 @@ def run_candidate(cfg_path, cfg, pert, cand, k, outroot, a, stage="screen", npro
         pop, mi, top, pol = a.refine_popsize, a.refine_maxiter, a.refine_top, a.refine_polish
     c["search"] = dict(c.get("search") or {}, enabled=True, popsize=pop, maxiter=mi, seed=a.seed if seed is None
                        else seed, top=top, polish_nfev=pol, checkpoint="prefit_checkpoint.npz")
-    if stage == "grid" and a.grid_ecc:          # small eccentricity box: avoids the mass-eccentricity trap
+    ecc = {"grid": a.grid_ecc, "screen": a.screen_ecc}.get(stage, 0.0)
+    if ecc:                                     # small eccentricity box: avoids the mass-eccentricity trap
         for p in c["planets"]:
-            p["ecc_search"] = [a.grid_ecc, 1.125 * a.grid_ecc]
+            p["ecc_search"] = [ecc, 1.125 * ecc]
     if geometry is None and stage in ("screen", "refine"):     # geometry of the perturber in screening/refinement
         sg = a.screen_geometry
         if sg == "config":
@@ -151,7 +156,8 @@ def run_candidate(cfg_path, cfg, pert, cand, k, outroot, a, stage="screen", npro
     t0 = time.time()
     r = subprocess.run([sys.executable, os.path.join(HERE, "photodyn2p.py"), cp, "--prefit-only",
                         "--nproc", str(nproc or a.nproc)], capture_output=True, text=True)
-    res = dict(cand, outdir=od, seconds=round(time.time() - t0, 1), total=None)
+    res = dict(cand, outdir=od, seconds=round(time.time() - t0, 1), total=None, ecc_box=ecc or None,
+               seed=c["search"]["seed"])
     if geometry is not None and stage == "grid":
         res["grid_point"] = [float(geometry[0]), float(geometry[1])]
     try:
@@ -181,6 +187,9 @@ def main():
     ap.add_argument("--screen-maxiter", type=int, default=60)
     ap.add_argument("--screen-top", type=int, default=2)
     ap.add_argument("--screen-polish", type=int, default=120)
+    ap.add_argument("--screen-seeds", type=int, default=3, help="prefits (seeds) per candidate; the best counts")
+    ap.add_argument("--screen-ecc", type=float, default=0.1,
+                    help="eccentricity search box of the screening (0 = as configured)")
     ap.add_argument("--refine", type=int, default=0, help="full prefit for the K best candidates (in parallel)")
     ap.add_argument("--refine-only", action="store_true", help="skip the screening; use perturber_search.json")
     ap.add_argument("--refine-popsize", type=int, default=15)
@@ -261,18 +270,8 @@ def main():
         results = json.load(open(jpath))["results"]
         cands = []
         print(f"\nscreening results read from {jpath}")
-    else:
-        print("\nprefit per candidate:")
-    for k, c in enumerate(cands):
-        r = run_candidate(a.config, cfg, a.perturber, c, k, a.outdir, a)
-        results.append(r)
-        if r["total"] is None:
-            print(f"  {k:2d}  P' = {c['P']:8.4f}  FAILED ({r.get('error', '')[:120]})")
-        else:
-            m = r["solution"][a.perturber]
-            print(f"  {k:2d}  {c['resonance']:>4s} {c['side']:5s} {c['sign']:6s}  P' = {r['P_pert']:8.4f}  total "
-                  f"{r['total']:10.1f}  m = {m['mass']:.3g} {pl[a.perturber]['mass_unit']}  e = {m['e']:.3f}  "
-                  f"({r['seconds']:.0f} s)", flush=True)
+    if cands:
+        results = screen(a, cfg, cands, pl[a.perturber]["mass_unit"])
 
     ecc_cut = float(cfg["planets"][[p["name"] for p in cfg["planets"]].index(a.perturber)]["ecc_search"][1])
 
@@ -280,7 +279,8 @@ def main():
         """Solutions with an eccentricity near the edge of the search box are suspect (mass-eccentricity
         degeneracy: the fit compensates a wrong period with an extreme orbit)."""
         es = [v["e"] for v in r["solution"].values() if isinstance(v, dict) and "e" in v]
-        return "e at bound" if es and max(es) > 0.85 * ecc_cut else ""
+        cut = 1.125 * r["ecc_box"] if r.get("ecc_box") else ecc_cut
+        return "e at bound" if es and max(es) > 0.85 * cut else ""
 
     ok = sorted([r for r in results if r["total"] is not None], key=lambda r: r["total"])
     if a.refine:
@@ -348,6 +348,43 @@ def main():
         subprocess.run([sys.executable, os.path.join(HERE, "photodyn2p.py"), os.path.join(ok[0]["outdir"], "config.json"),
                         "--start-json", os.path.abspath(os.path.join(a.outdir, "best_start.json")),
                         "--outdir", os.path.abspath(od), "--no-mcmc", "--nproc", str(a.nproc)])
+
+
+def screen(a, cfg, cands, unit):
+    """Short prefit per candidate and seed (--screen-seeds), all runs in parallel with one process each; the
+    best seed counts. A single short global search is luck-dependent (the same window gave totals from 316 to
+    3464 in example_2p_hidden), so several seeds are needed for a reliable ranking."""
+    from concurrent.futures import ThreadPoolExecutor, as_completed
+    seeds = list(range(a.seed, a.seed + a.screen_seeds))
+    tag = lambda c: f"{c['resonance'].replace(':', '-')}_{c['side']}_{c['sign']}"
+    jobs = [(k, c, sd) for k, c in enumerate(cands) for sd in seeds]
+    print(f"\nprefit per candidate: {len(cands)} candidates x {len(seeds)} seed(s), e box "
+          f"{a.screen_ecc or 'as configured'}, geometry {a.screen_geometry}, {a.nproc} in parallel ...", flush=True)
+    t0 = time.time()
+    runs = {}
+    with ThreadPoolExecutor(max(1, a.nproc)) as ex:
+        futs = {ex.submit(run_candidate, a.config, cfg, a.perturber, c, k, a.outdir, a, "screen", 1, None, None,
+                          f"cand{k:02d}_{tag(c)}_s{sd}", sd): (k, sd) for k, c, sd in jobs}
+        for n, f in enumerate(as_completed(futs)):
+            runs[futs[f]] = f.result()
+            if (n + 1) % max(1, len(jobs) // 10) == 0:
+                print(f"  {n + 1}/{len(jobs)} runs done ({time.time() - t0:.0f} s)", flush=True)
+    results = []
+    for k, c in enumerate(cands):
+        rs = [runs[(k, sd)] for sd in seeds]
+        good = [r for r in rs if r["total"] is not None]
+        r = min(good, key=lambda r: r["total"]) if good else rs[0]
+        r["seed_totals"] = [x["total"] for x in rs]
+        results.append(r)
+        if r["total"] is None:
+            print(f"  {k:2d}  P' = {c['P']:8.4f}  FAILED ({r.get('error', '')[:120]})")
+        else:
+            m = r["solution"][a.perturber]
+            st = " ".join("-" if x is None else f"{x:.0f}" for x in r["seed_totals"])
+            print(f"  {k:2d}  {c['resonance']:>4s} {c['side']:5s} {c['sign']:6s}  P' = {r['P_pert']:8.4f}  total "
+                  f"{r['total']:10.1f}  m = {m['mass']:.3g} {unit}  e = {m['e']:.3f}  (seeds: {st})", flush=True)
+    print(f"  screening done ({time.time() - t0:.0f} s)")
+    return results
 
 
 def geometry_search(a, cfg, pert_cfg, cand, k):

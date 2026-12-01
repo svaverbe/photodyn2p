@@ -89,7 +89,7 @@ DEFAULT_CONFIG = {
                "free_nontransiting_geometry": True,   # search cos i and node of non-transiting planets
                "geometry": "mutual",          # ... as (i_mut, psi) relative to the reference planet, or "direct"
                "fix_geometry": {}},           # {planet: [i_mut, psi]} [deg]: geometry fixed in the prefit
-    "optimize": {"maxiter_nuis": 50, "maxiter": 400},
+    "optimize": {"maxiter_nuis": 50, "maxiter": 400, "restarts": 3, "restart_tol": 0.05},
     "mcmc": {"enabled": False, "nwalkers": 0, "steps": 3000, "init_hessian": True, "backend": "chain.h5",
              "burn": None},
     "start_json": None,
@@ -1520,8 +1520,9 @@ def prefit_eval(prob, path):
     return dg
 
 
-def optimize(prob, x, free=None, maxiter=200, label="", pool=None):
-    """L-BFGS-B in scaled coordinates with a parallel finite-difference gradient (as v3)."""
+def optimize(prob, x, free=None, maxiter=200, label="", pool=None, central=False):
+    """L-BFGS-B in scaled coordinates with a parallel finite-difference gradient (as v3); central=True uses
+    central differences (twice the cost, more accurate on narrow curved ridges)."""
     x = np.asarray(x, float).copy()
     free = np.arange(prob.ndim) if free is None else np.asarray(free)
     if len(free) == 0 or maxiter <= 0:
@@ -1547,9 +1548,18 @@ def optimize(prob, x, free=None, maxiter=200, label="", pool=None):
 
     def f_and_g(u):
         steps = np.where(u + h <= u_hi, h, -h)
-        us = [u] + [u + s * e_i for s, e_i in zip(steps, np.eye(len(free)))]
-        f = evaluate(us)
-        g = (f[1:] - f[0]) / steps
+        eye = np.eye(len(free))
+        if central:
+            two = (u - h >= 0) & (u + h <= u_hi)       # central where both sides are inside the bounds
+            us = [u] + [u + s * e_i for s, e_i in zip(steps, eye)] + [u - h * eye[i] for i in np.where(two)[0]]
+            f = evaluate(us)
+            n = len(free)
+            g = (f[1:n + 1] - f[0]) / steps
+            g[two] = (f[1:n + 1][two] - f[n + 1:]) / (2 * h)
+        else:
+            us = [u] + [u + s * e_i for s, e_i in zip(steps, eye)]
+            f = evaluate(us)
+            g = (f[1:] - f[0]) / steps
         return f[0], np.where(np.isfinite(g), g, 0.0)
 
     t0 = time.time()
@@ -2066,6 +2076,12 @@ def main(argv=None):
         if len(prob.nuis_idx):
             x, _ = optimize(prob, x, prob.nuis_idx, int(oc["maxiter_nuis"]), "step 1 (nuisance parameters)", pool)
         x, lnp = optimize(prob, x, None, int(oc["maxiter"]), "step 2 (all parameters)", pool)
+        for k in range(int(oc.get("restarts", 0) or 0)):   # L-BFGS-B often stops early (ABNORMAL line search)
+            x, lnp2 = optimize(prob, x, None, int(oc["maxiter"]), f"restart {k + 1} (central differences)", pool,
+                               central=True)
+            gain, lnp = lnp2 - lnp, max(lnp, lnp2)
+            if gain < float(oc.get("restart_tol", 0.05)):
+                break
     finally:
         close_pool(pool)
     prob.report_failures()

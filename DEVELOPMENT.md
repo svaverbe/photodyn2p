@@ -145,11 +145,32 @@ configuration gives no period for c.
   (truth 0.12, 1.3 sigma), m_b = 6.4 +1.3 -1.3 M_E (truth 8.0), cos i_c = -0.111 +- 0.020,
   Delta Omega = -2.3 +0.5 -0.6 deg. Not converged (tau_max 326, acceptance 0.046) and the chain stays in the
   mirror mode: the uncertainties are indicative.
-- The L-BFGS-B step of the ML fit ends with ABNORMAL line search in both runs (narrow, curved ridges); it does
-  not converge fully. To do.
-- Screening is not reliable yet: the true candidate (3:2 outer wide) got 315.6 (handoff run, rank 1), 3464.5
+- The L-BFGS-B step of the ML fit ended with ABNORMAL line search in both runs (narrow, curved ridges).
+  Fixed in step 2b.4.
+- Screening was not reliable: the true candidate (3:2 outer wide) got 315.6 (handoff run, rank 1), 3464.5
   (free bounded geometry, rank 14), 3316.0 (configured geometry, 8 processes, rank 18) and 709.4 (the same with
-  1 process): a single short prefit per candidate is luck-dependent. To do.
+  1 process): a single short prefit per candidate is luck-dependent. Fixed in step 2b.3.
+
+**Step 2b.3 — screening with several seeds (done).**
+- `--screen-seeds 3` short prefits per candidate (the best counts), `--screen-ecc 0.1` eccentricity box, all
+  runs in parallel with one process each (72 runs for 24 candidates: ~46 min on 8 CPUs, ~20 min more than a
+  single seed would take, partly because another job was running at the same time).
+- example_2p_hidden, all 24 candidates, configured geometry (fixed): the true candidate ranks first,
+  3:2 outer wide 323.2 (seeds 873 / 532 / 323); next 5:4 outer wide 366.6, 4:3 outer wide 394.7,
+  4:3 inner narrow 416.2. The margin is small: the screening geometry is wrong, so the screening is a
+  preselection and the geometry search (`--geometry-grid 3`) decides.
+- With free bounded geometry in the screening (`--screen-geometry free`) it is worse: the true candidate ranks
+  second (423.0 behind 4:3 outer wide 366.1), with a larger spread between seeds (511 / 12438 / 423).
+  Default stays `config`.
+
+**Step 2b.4 — ML restarts (done).**
+- `optimize.restarts` (default 3): after the L-BFGS-B step, restart it with central finite differences while
+  ln p improves by more than `optimize.restart_tol` (0.05). Costs ~25000 extra evaluations here (~2 min
+  on 8 CPUs).
+- example_2p_hidden: ML from the truth 416.61 -> 423.31 (m_c 0.1225 M_J, i_c 79.6 deg, Delta Omega +1.5);
+  from the found (mirror) solution 421.91 -> 423.98 (m_c 0.1283 M_J, i_c 96.3 deg, Delta Omega -2.6).
+  The two mirror modes differ by 0.7 in ln p: a real near-degeneracy. Both are above the truth (407.33).
+- Regression (eval at the truth) unchanged: 325.60, 180.56, -7048.98, 486.40, 407.33, -80467.84.
 
 ## Open problem and options (step 2b)
 
