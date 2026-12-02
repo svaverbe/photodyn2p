@@ -8084,9 +8084,37 @@ a.anchor-link {
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h2 id="Example-:-a-planet-with-a-hidden-perturber">Example : a planet with a hidden perturber<a class="anchor-link" href="#Example-:-a-planet-with-a-hidden-perturber">¶</a></h2><p>A synthetic system (made with photodyn itself, so the true answer is known): planet b transits with P = 3.5 days; planet c does not transit, has a period of 5.310 days (close to the 3:2 resonance, outside b), a mass of 0.12 Jupiter masses and an orbit tilted by 9 degrees relative to b. There are 90 mid-times of b and 30 RVs. The TTVs of b have a half-amplitude of 52 minutes.</p>
+<p><strong>Files.</strong> The data of this example come with photodyn (the photodyn folder, branch nplanet):</p>
+<table>
+<thead>
+<tr>
+<th>file</th>
+<th>content</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>exoplanetpie/test_data/SynthB_midtimes.xml</code></td>
+<td>the mid-times of b in exoplanetpie format: 93 lines, 3 of them not ticked <em>ok</em>, so 90 are used</td>
+</tr>
+<tr>
+<td><code>exoplanetpie/test_data/Synth b.csv</code></td>
+<td>planet b as an exoplanetpie planet file, for <em>Add planet from exoplanetpie...</em></td>
+</tr>
+<tr>
+<td><code>examples_nplanet/example_2p_hidden/rv.dat</code></td>
+<td>the 30 radial velocities (time in BJD - 2457000, m/s, error, instrument)</td>
+</tr>
+<tr>
+<td><code>examples_nplanet/example_2p_hidden/truth.json</code></td>
+<td>the true parameters of b and c, to compare with the result</td>
+</tr>
+</tbody>
+</table>
+<p>The file <code>config.json</code> in the same folder is the corresponding configuration for running photodyn without exoplanetpie.</p>
 <ol>
-<li>Planet b: transiting, P = 3.5, its mid-time XML file. Planet c: non-transiting, unit Mjup, mass 0.003 to 3, cos i = 0.25, <em>Search P</em> ticked, no period.</li>
-<li>RV file, RV jitter 3 m/s, error floor 0.3 min, <em>Perturber search</em> : <em>Thorough</em>.</li>
+<li>Planet b: transiting, P = 3.5, mid-time file <code>SynthB_midtimes.xml</code> (button <em>Mid-times XML...</em>). Planet c: non-transiting, unit Mjup, mass 0.003 to 3, cos i = 0.25, <em>Search P</em> ticked, no period.</li>
+<li>RV file <code>rv.dat</code>, RV jitter 3 m/s, error floor 0.3 min, <em>Perturber search</em> : <em>Thorough</em>.</li>
 <li><strong>Check ln p</strong>, then <strong>Perturber search</strong>.</li>
 </ol>
 <p>Result: the periodogram gives S = 135.5 days, which yields 24 candidate periods. The screening ranks 3:2 outside b (wide) first, but only just ahead of 5:4 and 4:3 outside b. The orientation search separates them clearly:</p>
@@ -8118,6 +8146,9 @@ a.anchor-link {
 </table>
 <p>The maximum-likelihood fit of the winner gives P' = 5.3103 days, a mass of <strong>0.128 Jupiter masses</strong> (true: 0.12) and a mutual inclination of 8.5 degrees (true: 9.1). The orbit is tilted the opposite way from the true one (mirror solution): with b seen almost edge-on, the mid-times cannot tell the two apart. The mass of b, 6.3 Earth masses against the true 8.0, is weakly determined (its RV signal is only 2.6 m/s). Run time: about 2.5 hours on 8 cores (screening 46 min, orientation search 35 min per candidate, ML fit 2 min).</p>
 <p>With <em>Quick</em> the same period and resonance come out on top, but the ML fit from that result ends with a mass of 0.093 Jupiter masses and an eccentricity of b of 0.11 (true: 0.02).</p>
+<p><strong>Expected output.</strong> The results are written to the work folder: the ranking and the periodogram to <code>perturber_search/</code>, the maximum-likelihood fit of the winner to <code>perturber_search/ml/</code>. Click a file under <em>Output files</em> to show it: a text file appears in the log, a figure below the list. At the end of the search the window looks like this:</p>
+<img alt="No description has been provided for this image" src="./help_figures/PhotoDyn_example.png"/>
+<p><em>The log shows <code>perturber_search/ml/summary.txt</code> (planet c: 0.1283 Jupiter masses, P = 5.3103 days, mutual inclination 8.52 degrees); the figure is <code>perturber_search/ml/ttv_oc.png</code>: the O-C of b (dots) with the model (line), an oscillation with the super-period of 135 days and a half-amplitude of 52 minutes.</em></p>
 </div>
 </div>
 </div>
