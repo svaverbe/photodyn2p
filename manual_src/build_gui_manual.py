@@ -660,6 +660,18 @@ S += [PageBreak(), P("6. How the maximum-likelihood fit works", h1),
            "for two planets, Gladman 1993; the mutual Hill radius is ((m1 + m2)/3M*)<super>1/3</super> × the mean "
            "semi-major axis); e ≥ e max; a non-transiting planet with <i>no transit</i> that would transit."]],
          [3.6, 3.8, 9.4], "<b>Table 0.</b> Priors of the full model."),
+      P("<b>Changing the prior ranges.</b> The core chooses a default range (box) for every fit parameter. The "
+        "configuration key " + m("bounds") + " replaces the box of any parameter: " +
+        m('"bounds": {"cosi_c": [-0.4, 0.4], "P_b": [3.49, 3.51]}') + ". The names and units are the internal "
+        "ones, as in " + m("start.json") + " (periods in days, RV offsets in m/s, angles in degrees, masses as log_q = "
+        "log10(m/M*), and for parameters whose name contains ln the natural logarithm of the value). The command-line option " +
+        m("--list-params") + " prints every parameter of a configuration with its default and its used range (one "
+        "JSON line after the marker PARAMS_JSON) and stops, without writing an output folder. A name that is not a "
+        "parameter of the configuration gives a warning and is ignored; the log of every run lists the ranges that "
+        "differ from the default. A range that excludes the true solution forces the fit to a wrong answer, at the "
+        "edge of the range: if a result lies at the edge of a range you narrowed, widen it again. The general limits "
+        + m("ecc_max") + ", " + m("b_max") + " and " + m("i_mut_bounds_nontransiting") + " (default [0, 15] "
+        "degrees, the mutual inclination of a non-transiting planet) stay available as separate keys."),
             P("6.2 Parameters of the noise models", h2),
       P("Besides the planets and the star, the full model contains parameters that describe the noise and the "
         "calibration of the data. They appear in " + m("start.json") + " and " + m("results.json") + " under the "
@@ -1085,6 +1097,7 @@ S += [P("12. Running without the GUI", h1),
       C("""python photodyn2p.py config.json --nproc 8                  # prefit (if no start file) + ML + figures
 python photodyn2p.py config.json --nproc 8 --prefit-only    # stop after the prefit
 python photodyn2p.py config.json --start-json s.json --eval-only   # lnP at the start
+python photodyn2p.py config.json --list-params              # fit parameters and their ranges (JSON)
 python photodyn2p.py config.json --nproc 8 --mcmc --steps 3000     # also run/extend the MCMC
 nohup python photodyn2p.py config.json --nproc 8 > run.log 2>&1 &  # in the background"""),
       P("Other options: --outdir, --mode, --no-search, --no-mcmc, --prefit-eval START.json (prefit objective at a "
