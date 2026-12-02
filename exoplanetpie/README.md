@@ -48,6 +48,11 @@ plus non-transiting perturbers, with a known period or with a period to be found
   maximum |b|, and the maximum mutual inclination of non-transiting planets (default 15 deg; also the range of
   the orientation grid of the Thorough search). Written to `config.json` as `bounds`, `ecc_max`, `b_max`,
   `i_mut_bounds_nontransiting`.
+- **Save settings... / Load settings...** store the whole window (planets, files, settings, prior ranges) as
+  JSON; it is also saved automatically as `photodyn_window.json` in the work folder with every configuration
+  and when the window closes.
+- **Stop** sends SIGTERM (Windows: kills the process tree) and kills after 15 s; the perturber search stops its
+  photodyn sub-processes, which on Linux also stop by themselves if the search dies (PR_SET_PDEATHSIG).
 - **Check ln p** verifies that everything is read correctly (counts of mid-times and RVs in the log).
 - **Prefit + ML** runs the global search and the maximum-likelihood fit; results (summary, figures) appear
   under *Output files*.

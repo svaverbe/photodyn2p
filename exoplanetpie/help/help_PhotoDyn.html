@@ -7862,6 +7862,7 @@ a.anchor-link {
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h2 id="Step-1-:-The-star">Step 1 : The star<a class="anchor-link" href="#Step-1-:-The-star">¶</a></h2><p>Enter the mass M* (in solar masses) and the radius R* (in solar radii), each with its uncertainty (sigma). They are used as priors: the TTVs measure the masses of the planets relative to the star, so the uncertainty on M* goes into the planet masses.</p>
 <img alt="No description has been provided for this image" src="./help_figures/PhotoDyn_window.png"/>
+<p><strong>Window settings</strong> : <em>Save settings...</em> writes everything on this window (star, planets, files, run settings, prior ranges) to a file; <em>Load settings...</em> reads it back in a later session. The settings are also saved automatically as <code>photodyn_window.json</code> in the work folder each time the configuration is written and when the window is closed, so <em>Load settings...</em> in the work folder of a system restores its last state.</p>
 </div>
 </div>
 </div>
@@ -7915,7 +7916,7 @@ a.anchor-link {
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=ad7e90b6">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=92445f10">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7936,8 +7937,8 @@ a.anchor-link {
 <li><code>mstar</code>, <code>rstar</code> : the stellar mass and radius have a Gaussian prior (Step 1); their range is ±6 sigma by default.</li>
 <li>RV offsets and jitters, light-curve parameters (in photodynamical mode).</li>
 </ul>
-<p>Parameters marked <em>(log scale)</em> are fitted as a logarithm; enter them as ordinary values (e.g. a jitter of 2 m/s). Masses are set in the planet table (<em>Mass min</em>, <em>Mass max</em>); the orbital phases are not listed (they are periodic). For a planet with <em>Search P</em>, the period range is set by the perturber search itself.</p>
-<p><em>All defaults</em> clears every change. The ranges are kept while the window is open and are written into <code>config.json</code>; the log of every run lists the ranges that differ from the default ("bounds cosi_c: [-0.4, 0.4] (default [-1, 1])").</p>
+<p>Parameters marked <em>(log scale)</em> are fitted as a logarithm; enter them as ordinary values (e.g. a jitter of 2 m/s). Masses are set in the planet table (<em>Mass min</em>, <em>Mass max</em>); the orbital phases are not listed (they are periodic). For a planet with <em>Search P</em>, the period range is set by the perturber search itself. Ranges of light-curve parameters only apply in the photodynamical mode (the perturber search and the mid-time fit do not have these parameters).</p>
+<p><em>All defaults</em> clears every change. The ranges are written into <code>config.json</code> and saved with the window settings (Step 1); the log of every run lists the ranges that differ from the default ("bounds cosi_c: [-0.4, 0.4] (default [-1, 1])").</p>
 <p>Be careful: a range that excludes the true solution forces the fit to a wrong answer, at the edge of the range. If a result lies at the edge of a range you narrowed, widen it again.</p>
 </div>
 </div>
@@ -7980,7 +7981,7 @@ a.anchor-link {
 <li><strong>Check ln p</strong> : a quick check (seconds) that everything is read correctly. Look in the log: the number of mid-times per planet ("mid-times b: 90 (90 in the likelihood)") and of the RVs.</li>
 <li><strong>Prefit + ML</strong> : the fit itself. First a global search over all orbital configurations (the <em>prefit</em>), then a maximum-likelihood fit. This can take from minutes to hours.</li>
 <li><strong>Perturber search</strong> : searches the period of a non-transiting planet with <em>Search P</em>, <em>Thorough</em> or <em>Quick</em> as chosen under <em>Data and run settings</em> (next section).</li>
-<li><strong>Stop</strong> : stops the running computation. (A stopped perturber search can leave its sub-computations running for a few minutes; see the limitations.)</li>
+<li><strong>Stop</strong> : stops the running computation, including all its sub-computations (the perturber search runs many fits at the same time; they are all stopped). This can take a few seconds. Closing the window during a computation asks whether to stop it.</li>
 </ul>
 <p>The log shows the progress. When the computation is finished, the result files appear under <em>Output files</em>: click a figure to see it, or a text file to read it in the log.</p>
 </div>
@@ -8131,11 +8132,9 @@ a.anchor-link {
 <ul>
 <li><strong>The orientation of the orbit of a non-transiting perturber is only partly determined.</strong> The <em>Thorough</em> search finds the mutual inclination, but not on which side the orbit is tilted (mirror solutions fit equally well). The mass found is reliable in the tested example; check it against RV estimates for real systems.</li>
 <li>The <em>Thorough</em> search assumes by default a mutual inclination of at most 15 degrees (compact systems are nearly flat). For a perturber that may be more strongly tilted, raise the limit under <em>Prior ranges</em> (longer run time).</li>
-<li>The prior ranges are not saved with the window: they are lost when the window is closed (they remain in <code>config.json</code>).</li>
 <li>The MCMC for uncertainties is available in photodyn itself (its own GUI or the command line), not yet in this window.</li>
 <li>The perturber search always uses the mid-times (it would be far too slow on light curves).</li>
 <li>Computations are long: a <em>Quick</em> perturber search takes about an hour on 8 cores, a <em>Thorough</em> one about 2.5 hours, and longer with more data, more planets or fewer cores.</li>
-<li><strong>Stop</strong> ends the perturber search itself, but its sub-computations (one per candidate) can keep running until they finish (a few minutes; check with the task manager or <code>top</code>).</li>
 </ul>
 <p>Always check whether a result is plausible: compare the masses with RV estimates, look at the O-C figure, and be careful with solutions with high eccentricities.</p>
 </div>

@@ -14,7 +14,7 @@ import json
 import os
 import sys
 
-from PySide6.QtCore import QProcess, QSettings, Qt
+from PySide6.QtCore import QProcess, QSettings, Qt, QTimer
 from PySide6.QtGui import QPixmap
 from PySide6.QtCore import QRect, QUrl
 from PySide6.QtGui import QDesktopServices
@@ -45,6 +45,7 @@ SEARCH_MODES = [
      "first look, or when the period is all you need."),
 ]
 
+STATE_FILE = "photodyn_window.json"         # window state, saved in the work folder with every configuration
 DEFAULT_PRIOR = dict(bounds={}, ecc_max=0.5, b_max=1.0, imut_max=15.0)
 
 
@@ -238,6 +239,13 @@ class PhotoDyn(QWidget):
         self.rstar, self.rstar_s = self._dbl(1.0, 0.05, 200, 3), self._dbl(0.03, 0.0, 20, 3)
         f.addRow("M* [Msun]  (mean, sigma)", self._row(self.mstar, self.mstar_s))
         f.addRow("R* [Rsun]  (mean, sigma)", self._row(self.rstar, self.rstar_s))
+        sv, ld = QPushButton("Save settings..."), QPushButton("Load settings...")
+        sv.setToolTip("Save everything on this window (planets, files, settings, prior ranges) to a file. It is also "
+                      f"saved automatically as {STATE_FILE} in the work folder whenever the configuration is written.")
+        ld.setToolTip(f"Load the settings of an earlier session ({STATE_FILE} in its work folder).")
+        sv.clicked.connect(self.save_state_as)
+        ld.clicked.connect(self.load_state_from)
+        f.addRow("Window settings", self._row(sv, ld))
         left.addWidget(g)
 
         g = QGroupBox("Planets (2-8; the first is the reference planet)")
@@ -558,6 +566,7 @@ class PhotoDyn(QWidget):
             QMessageBox.warning(self, "Photodynamics", f"Could not write the configuration:\n{e}")
             return None
         self.cfg_path, self.cfg = path, cfg
+        self.save_state(quiet=True)
         if not quiet:
             self.log.appendPlainText(f"configuration written: {path}")
         return path
@@ -673,8 +682,115 @@ class PhotoDyn(QWidget):
         self.log.appendPlainText(f"perturber search: {label}\n{tip}\n")
 
     def stop(self):
+        """Stop the running computation with its sub-processes: SIGTERM first (photodyn closes its worker pools,
+        the perturber search stops its photodyn runs), a hard kill after 15 s; on Windows the process tree."""
+        p = self.proc
+        if p is None:
+            return
+        self.status.setText("stopping ...")
+        if sys.platform == "win32":
+            import subprocess
+            subprocess.run(["taskkill", "/PID", str(p.processId()), "/T", "/F"], capture_output=True)
+        else:
+            p.terminate()
+        QTimer.singleShot(15000, lambda: p.kill() if self.proc is p else None)
+
+    def closeEvent(self, ev):
         if self.proc is not None:
-            self.proc.kill()
+            ans = QMessageBox.question(self, "Photodynamics", "A computation is running. Stop it and close?")
+            if ans != QMessageBox.StandardButton.Yes:
+                ev.ignore()
+                return
+            p = self.proc
+            self.stop()
+            if not p.waitForFinished(15000):
+                p.kill()
+                p.waitForFinished(3000)
+        self.save_state(quiet=True)
+        super().closeEvent(ev)
+
+    # ----------------------------------------------------------------------------------------- window state
+    def get_state(self):
+        rows = []
+        for r in range(self.table.rowCount()):
+            txt = lambda c: (self.table.item(r, c).text() if self.table.item(r, c) else "")  # noqa: E731
+            rows.append(dict(name=txt(0), transiting=self.table.cellWidget(r, 1).isChecked(), P=txt(2), xml=txt(3),
+                             unit=self.table.cellWidget(r, 4).currentText(), mlo=txt(5), mhi=txt(6), geo=txt(7),
+                             search=self.table.cellWidget(r, 8).isChecked(), rp=txt(9)))
+        return dict(version=1, name=self.name.text(), mstar=[self.mstar.value(), self.mstar_s.value()],
+                    rstar=[self.rstar.value(), self.rstar_s.value()], planets=rows, mode=self.current_mode(),
+                    lightcurves=[self.lc_list.item(i).text() for i in range(self.lc_list.count())],
+                    gp=self.lc_gp.isChecked(), prot=[self.prot_lo.value(), self.prot_hi.value()],
+                    dilution=self.dilution.currentText(), start=self.start.text(), rv=self.rv.text(),
+                    rv_jitter=self.rv_jit.value(), floor=self.floor.value(), generations=self.gens.value(),
+                    processes=self.nproc.value(), search_mode=self.search_mode.currentData(), prior=self.prior,
+                    workdir=self.workdir.text())
+
+    def set_state(self, d):
+        self.name.setText(d.get("name", "New system"))
+        self.mstar.setValue(d["mstar"][0]); self.mstar_s.setValue(d["mstar"][1])
+        self.rstar.setValue(d["rstar"][0]); self.rstar_s.setValue(d["rstar"][1])
+        self.table.setRowCount(0)
+        for p in d.get("planets", []):
+            self.add_row(p["transiting"], p["name"], 0.0, p["xml"], p["unit"], p["mlo"], p["mhi"], p["geo"], p["rp"])
+            r = self.table.rowCount() - 1
+            self.table.item(r, 2).setText(p["P"])
+            self.table.cellWidget(r, 8).setChecked(bool(p.get("search")) and not p["transiting"])
+        i = self.mode.findData(d.get("mode", "ttv"))
+        self.mode.setCurrentIndex(max(0, i))
+        self.lc_list.clear()
+        self.lc_list.addItems(d.get("lightcurves", []))
+        self.lc_gp.setChecked(d.get("gp", True))
+        self.prot_lo.setValue(d.get("prot", [1.0, 30.0])[0]); self.prot_hi.setValue(d.get("prot", [1.0, 30.0])[1])
+        self.dilution.setCurrentText(d.get("dilution", "fixed"))
+        self.start.setText(d.get("start", "")); self.rv.setText(d.get("rv", ""))
+        self.rv_jit.setValue(d.get("rv_jitter", 5.0)); self.floor.setValue(d.get("floor", 1.0))
+        self.gens.setValue(d.get("generations", 200)); self.nproc.setValue(d.get("processes", self.nproc.value()))
+        i = self.search_mode.findData(d.get("search_mode", "thorough"))
+        self.search_mode.setCurrentIndex(max(0, i))
+        self.prior = dict(json.loads(json.dumps(DEFAULT_PRIOR)), **(d.get("prior") or {}))
+        self._prior_summary()
+        if d.get("workdir"):
+            self.workdir.setText(d["workdir"])
+
+    def save_state(self, path=None, quiet=False):
+        wd = self.workdir.text().strip()
+        if path is None:
+            if not wd or self.table.rowCount() == 0:
+                return None
+            path = os.path.join(wd, STATE_FILE)
+        try:
+            os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
+            with open(path, "w") as fh:
+                json.dump(self.get_state(), fh, indent=1)
+        except OSError as e:
+            if not quiet:
+                QMessageBox.warning(self, "Photodynamics", f"Could not save the settings:\n{e}")
+            return None
+        return path
+
+    def save_state_as(self):
+        start = os.path.join(self.workdir.text().strip() or os.getcwd(), STATE_FILE)
+        p, _ = QFileDialog.getSaveFileName(self, "Save the window settings", start, "Settings (*.json)",
+                                           options=QFileDialog.DontUseNativeDialog)
+        if p and self.save_state(p):
+            self.log.appendPlainText(f"settings saved: {p}")
+
+    def load_state_from(self):
+        start = os.path.join(self.workdir.text().strip() or os.getcwd(), STATE_FILE)
+        p, _ = QFileDialog.getOpenFileName(self, "Load window settings", start, "Settings (*.json);;All (*)",
+                                           options=QFileDialog.DontUseNativeDialog)
+        if not p:
+            return
+        try:
+            d = json.load(open(p))
+            if "planets" not in d or "mstar" not in d:
+                raise ValueError("not a settings file of this window")
+            self.set_state(d)
+        except Exception as e:
+            QMessageBox.warning(self, "Photodynamics", f"Could not load {p}:\n{e}")
+            return
+        self.log.appendPlainText(f"settings loaded: {p}")
 
     def _read(self):
         txt = bytes(self.proc.readAllStandardOutput()).decode("utf-8", "replace")
@@ -687,6 +803,8 @@ class PhotoDyn(QWidget):
                 self.status.setText("running: " + line.strip()[:90])
 
     def _done(self, code, _status):
+        if self.proc is not None and self.proc.bytesAvailable():
+            self._read()                    # the last lines (e.g. the message of a stopped search)
         self.log.appendPlainText(f"\n[process finished, code {code}]")
         self.status.setText("finished" if code == 0 else f"stopped / error (code {code})")
         self.proc = None

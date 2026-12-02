@@ -41,8 +41,10 @@ import argparse
 import copy
 import json
 import os
+import signal
 import subprocess
 import sys
+import threading
 import time
 
 import numpy as np
@@ -106,6 +108,52 @@ def candidates(P, S, T, resonances, sides, window_factor):
     return out
 
 
+_CHILDREN = set()                    # running photodyn2p.py sub-processes
+_CHILD_LOCK = threading.Lock()
+_STOPPING = False
+
+
+def run_child(args, capture=False):
+    """Run photodyn2p.py as a sub-process that stops together with this search: stop_children() terminates it on
+    SIGTERM, and on Linux it also gets SIGTERM when this process dies (PHOTODYN_PARENT_PID, see photodyn2p.py)."""
+    env = dict(os.environ, PHOTODYN_PARENT_PID=str(os.getpid()))
+    kw = dict(stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) if capture else {}
+    with _CHILD_LOCK:
+        if _STOPPING:
+            raise SystemExit("perturber search stopped")
+        p = subprocess.Popen(args, env=env, **kw)
+        _CHILDREN.add(p)
+    try:
+        out, err = p.communicate()
+    finally:
+        with _CHILD_LOCK:
+            _CHILDREN.discard(p)
+    return subprocess.CompletedProcess(args, p.returncode, out or "", err or "")
+
+
+def stop_children(timeout=10.0):
+    """Terminate all running sub-processes (they close their own worker pools), kill those that do not stop."""
+    global _STOPPING
+    with _CHILD_LOCK:
+        _STOPPING = True
+        kids = list(_CHILDREN)
+    for p in kids:
+        p.terminate()
+    t_end = time.time() + timeout
+    for p in kids:
+        try:
+            p.wait(max(0.1, t_end - time.time()))
+        except subprocess.TimeoutExpired:
+            p.kill()
+    return len(kids)
+
+
+def _on_sigterm(*_):
+    n = stop_children()
+    print(f"\nperturber search stopped (SIGTERM); {n} sub-process(es) terminated", flush=True)
+    os._exit(1)
+
+
 def run_candidate(cfg_path, cfg, pert, cand, k, outroot, a, stage="screen", nproc=None, geometry=None,
                   init=None, subdir=None, seed=None):
     """One prefit for a candidate period window. stage: screen | refine | grid (geometry fixed at
@@ -155,8 +203,8 @@ def run_candidate(cfg_path, cfg, pert, cand, k, outroot, a, stage="screen", npro
     cp = os.path.join(od, "config.json")
     json.dump(c, open(cp, "w"), indent=2)
     t0 = time.time()
-    r = subprocess.run([sys.executable, os.path.join(HERE, "photodyn2p.py"), cp, "--prefit-only",
-                        "--nproc", str(nproc or a.nproc)], capture_output=True, text=True)
+    r = run_child([sys.executable, os.path.join(HERE, "photodyn2p.py"), cp, "--prefit-only",
+                   "--nproc", str(nproc or a.nproc)], capture=True)
     res = dict(cand, outdir=od, seconds=round(time.time() - t0, 1), total=None, ecc_box=ecc or None,
                seed=c["search"]["seed"])
     if geometry is not None and stage == "grid":
@@ -222,6 +270,7 @@ def main():
     ap.add_argument("--nproc", type=int, default=4)
     ap.add_argument("--outdir", default="perturber_search")
     a = ap.parse_args()
+    signal.signal(signal.SIGTERM, _on_sigterm)
 
     cfg = P2.load_config(a.config)
     pl = {p["name"]: p for p in cfg["planets"]}
@@ -348,7 +397,7 @@ def main():
     if a.ml and ok:
         od = os.path.join(a.outdir, "ml")
         print(f"\nmaximum-likelihood fit from best_start.json -> {od}", flush=True)
-        subprocess.run([sys.executable, os.path.join(HERE, "photodyn2p.py"), os.path.join(ok[0]["outdir"], "config.json"),
+        run_child([sys.executable, os.path.join(HERE, "photodyn2p.py"), os.path.join(ok[0]["outdir"], "config.json"),
                         "--start-json", os.path.abspath(os.path.join(a.outdir, "best_start.json")),
                         "--outdir", os.path.abspath(od), "--no-mcmc", "--nproc", str(a.nproc)])
 

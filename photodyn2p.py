@@ -2065,6 +2065,16 @@ def main(argv=None):
     a = ap.parse_args(argv)
     import signal
     signal.signal(signal.SIGTERM, lambda *_: sys.exit("aborted (SIGTERM)"))
+    parent = os.environ.get("PHOTODYN_PARENT_PID")    # started by perturber_search.py: stop when it ends
+    if parent:
+        if sys.platform.startswith("linux"):
+            try:
+                import ctypes
+                ctypes.CDLL(None, use_errno=True).prctl(1, int(signal.SIGTERM))      # PR_SET_PDEATHSIG
+            except (OSError, AttributeError):
+                pass
+        if str(os.getppid()) != parent:
+            sys.exit("aborted: the perturber search that started this run has ended")
 
     cfg = load_config(a.config)
     if a.mode:

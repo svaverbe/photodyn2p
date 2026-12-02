@@ -227,23 +227,31 @@ configuration gives no period for c.
 - Not yet: the ranges are not saved with the window (only in config.json); in a *Perturber search* (always
   mode ttv) ranges of light-curve parameters give an 'ignored' warning in the log.
 
-**State at the end of 2026-12-02 (resume here).** No long runs were started; the next sessions should begin with
-the short items.
-- Plan, short (no long runs):
-  1. *Stop* of the perturber search must also stop its photodyn2p.py sub-processes (verified that they keep
-     running): start each sub-process in its own process group / keep their handles, SIGTERM handler in
-     perturber_search.py that terminates them; in PhotoDyn.py `terminate()`, then `kill()` after a timeout
-     (on Windows: kill the process tree).
-  2. Save and load the window state per system (planets, data files, settings, prior ranges) as a JSON project
-     file in the work folder, so the prior ranges survive closing the window.
-  3. Filter the `bounds` by mode (do not pass light-curve ranges to the perturber search).
-- Plan, long runs (later, one at a time, WSL terminal kept open):
-  4. re-check example_3p_2tr1nt prefit + ML (m_d = 0.35 M_J), since the prefit geometry default changed
+**Short items of the plan (2026-12-02, evening).**
+1. Stop of the perturber search: `perturber_search.py` runs its photodyn2p.py sub-processes through `run_child`
+   (registered); on SIGTERM `stop_children` terminates them (they close their own pools), kills those still
+   running after 10 s, prints "perturber search stopped (SIGTERM); N sub-process(es) terminated" and exits 1.
+   The sub-processes get `PHOTODYN_PARENT_PID`; photodyn2p.py then asks Linux for SIGTERM when its parent dies
+   (prctl PR_SET_PDEATHSIG) and stops at once if the parent is already gone, so also a hard kill of the search
+   leaves nothing behind. PhotoDyn.py: *Stop* = terminate (Windows: `taskkill /T /F`), kill after 15 s; closing
+   the window during a run asks, stops and waits; the last output lines are read when the process ends.
+   Tests: SIGTERM and SIGKILL of the search (2 sub-processes each: none left), SIGKILL of the parent of a
+   photodyn2p run with 3 pool workers (none left), Stop and close in the window (offscreen, real QProcess).
+2. Window state: `get_state` / `set_state` (star, planets incl. Search P, mode, light curves, start file, RVs,
+   run settings, search mode, prior ranges, work folder); saved automatically as `photodyn_window.json` in the
+   work folder with every configuration and on close; buttons *Save settings...* / *Load settings...*.
+   Test: round trip gives an identical state and an identical config.json.
+3. `bounds` filtered by mode in the adapter: rp_*, q1, q2, s<N>_* only in photodynamical mode.
+- Help page, README updated. Regression unchanged: 325.60, -7048.98, 486.40, 407.33, -80467.84.
+
+**State at the end of 2026-12-02 (resume here).** No long runs were started.
+- Plan, long runs (one at a time, WSL terminal kept open):
+  1. re-check example_3p_2tr1nt prefit + ML (m_d = 0.35 M_J), since the prefit geometry default changed
      (mutual, bounded) and ML now restarts;
-  5. Thorough search with maximum mutual inclination 30 deg on example_2p_hidden (~4 h): does it still find
+  2. Thorough search with maximum mutual inclination 30 deg on example_2p_hidden (~4 h): does it still find
      3:2 outer wide and m_c ~0.12-0.13 M_J, and how much does the run time grow?
-  6. Kepler-88 (b transiting, c non-transiting; Nesvorny et al. 2013) with the mid-times from exoplanetpie.
-- Later: MCMC on the window.
+  3. Kepler-88 (b transiting, c non-transiting; Nesvorny et al. 2013) with the mid-times from exoplanetpie.
+- Later: MCMC on the window; test of the window inside the full exoplanetpie on Windows (Stop via taskkill).
 
 ## Open problem and options (step 2b)
 

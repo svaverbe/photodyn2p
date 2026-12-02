@@ -169,8 +169,10 @@ def build_config(system, workdir):
             cfg[k] = float(system[k])
     if system.get("bounds"):
         searched = {"P_" + pc["name"] for p, pc in zip(system["planets"], planets) if p.get("search")}
+        lc_only = re.compile(r"^(rp_.+|q1|q2|s\d+_.+)$")    # light-curve parameters: photodynamical mode only
         cfg["bounds"] = {k: [float(v[0]), float(v[1])] for k, v in system["bounds"].items()
-                         if k not in searched}                 # a searched period is set by the perturber search
+                         if k not in searched                  # a searched period is set by the perturber search
+                         and (mode == "photodyn" or not lc_only.match(k))}
     if "imut_max" in system:
         cfg["i_mut_bounds_nontransiting"] = None if system["imut_max"] is None else [0.0, float(system["imut_max"])]
     if system.get("start_json"):
