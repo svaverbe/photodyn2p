@@ -11,7 +11,7 @@ plus non-transiting perturbers, with a known period or with a period to be found
 | `install_photodyn_module.py` | installs the module into an exoplanetpie folder (step 2 below) |
 | `ExoPlanetPie_photodyn.patch` | the change in `ExoPlanetPie.py`: import, menu item in DashBoard, `PhotoDyn_Open` |
 | `fixes/` | two fixes for exoplanetpie itself (hang on exit; '?' help buttons under WSL), see fixes/README.md |
-| `help/` | help page `help_PhotoDyn` (.ipynb and .html, exoplanetpie style) with its figures |
+| `help/` | help page `help_PhotoDyn` (.ipynb and .html, exoplanetpie style) with its figures, and `ExoPlanetPie_help.pdf` (all exoplanetpie help pages with this module, as one PDF) |
 | `test_data/` | a mid-time XML and a planet CSV in exoplanetpie format (synthetic system) |
 
 ## Installation
