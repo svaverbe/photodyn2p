@@ -73,6 +73,9 @@ DEFAULT_CONFIG = {
     "dOm_bounds": None,                # default [-45, 45] if both transit, otherwise [-180, 180]
     "i_mut_bounds_nontransiting": [0.0, 15.0],   # prior: mutual inclination [deg] of every non-transiting planet
                                        # relative to the reference (first transiting) planet; null = no bound
+    "bounds": {},                      # {parameter: [lo, hi]}: replaces the default box of any fit parameter
+                                       # (names as in --list-params, internal units: e.g. "cosi_c", "dOm",
+                                       # "P_b" [d], "rv_off_0" [m/s], "s1_ln_jit" = ln of the value)
     "free_ecc": True,
     "ecc_max": 0.5,
     "b_max": 1.0,                      # bound |b| for transiting planets
@@ -626,8 +629,16 @@ class Problem:
 
         # --- parameters -------------------------------------------------------------
         spec = []
+        user_bounds = cfg.get("bounds") or {}
+        self.default_bounds = {}                    # parameter -> default box (before the user's "bounds")
 
         def add(n, lo, hi, x0, typ=None, dyn=False):
+            self.default_bounds[n] = (float(lo), float(hi))
+            if n in user_bounds:
+                ulo, uhi = (float(v) for v in user_bounds[n])
+                if not ulo < uhi:
+                    raise SystemExit(f"bounds.{n} = [{ulo}, {uhi}]: the lower bound must be below the upper bound")
+                lo, hi = ulo, uhi
             x0 = float(np.clip(x0, lo + 1e-6 * (hi - lo), hi - 1e-6 * (hi - lo)))
             spec.append((n, float(lo), float(hi), x0, typ, dyn))
 
@@ -696,6 +707,15 @@ class Problem:
                 add("rv_ln_jit_%d" % k, np.log(0.1), np.log(100.0), np.log(5.0))
 
         self.names = [s[0] for s in spec]
+        for n in user_bounds:
+            if n not in self.names:
+                print(f"  [warning] bounds: '{n}' is not a parameter of this configuration (ignored); "
+                      f"parameters: {', '.join(self.names)}")
+        for n in self.names:
+            if n in user_bounds:
+                i = self.names.index(n)
+                print(f"  bounds {n}: [{spec[i][1]:.6g}, {spec[i][2]:.6g}] (default "
+                      f"[{self.default_bounds[n][0]:.6g}, {self.default_bounds[n][1]:.6g}])")
         self.lo = np.array([s[1] for s in spec])
         self.hi = np.array([s[2] for s in spec])
         self.x0 = np.array([s[3] for s in spec])
@@ -1063,7 +1083,9 @@ class Prefit:
                     l, h = 0.0, 1.0
             elif n.startswith(("ecosw_", "esinw_")):
                 em = float(pl["ecc_search"][0])
-                l, h = -em, em
+                l, h = max(-em, l), min(em, h)          # prefit box, within the prior bounds
+                if not l < h:
+                    l, h = prob.lo[i], prob.hi[i]
             lo.append(l)
             hi.append(h)
         for tag in self.kgeo:                       # i_mut within its prior bounds, psi over the full circle
@@ -2038,6 +2060,8 @@ def main(argv=None):
     ap.add_argument("--mcmc", action="store_true", help="run the MCMC, even if the configuration disables it")
     ap.add_argument("--steps", type=int, default=None)
     ap.add_argument("--eval-only", action="store_true", help="only lnP at the start (check)")
+    ap.add_argument("--list-params", action="store_true",
+                    help="print the fit parameters with their bounds (default and used) as JSON, then stop")
     a = ap.parse_args(argv)
     import signal
     signal.signal(signal.SIGTERM, lambda *_: sys.exit("aborted (SIGTERM)"))
@@ -2051,6 +2075,14 @@ def main(argv=None):
         cfg["start_json"] = a.start_json
     if a.steps:
         cfg["mcmc"]["steps"] = a.steps
+    if a.list_params:                   # for GUIs: no output folder, one JSON line after the marker
+        prob = Problem(cfg)
+        ms0 = prob.mstar_prior[0]
+        rows = [dict(name=n, lo=float(prob.lo[i]), hi=float(prob.hi[i]), default_lo=prob.default_bounds[n][0],
+                     default_hi=prob.default_bounds[n][1]) for i, n in enumerate(prob.names)]
+        print("PARAMS_JSON " + json.dumps(dict(params=rows, ref=prob.ref_tag, mstar=ms0,
+                                               ecc_max=prob.ecc_max, imut_bounds=prob.imut_bounds)), flush=True)
+        return
     out = cfg["outdir"] if os.path.isabs(cfg["outdir"]) else os.path.join(cfg["_base"], cfg["outdir"])
     os.makedirs(out, exist_ok=True)
     print(f"photodyn2p {VERSION}: {cfg['name']}, mode {cfg['mode']}, output -> {out}", flush=True)

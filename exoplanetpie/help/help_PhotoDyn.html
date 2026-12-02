@@ -7907,9 +7907,38 @@ a.anchor-link {
 <li><strong>Prefit generations</strong> : the length of the global search (200 is a good start; more for many planets).</li>
 <li><strong>Processes</strong> : the number of processor cores to use.</li>
 <li><strong>Perturber search</strong> : <em>Thorough</em> (recommended) or <em>Quick</em>; only used by the button <em>Perturber search</em>. See <em>The perturber search</em> below for the difference.</li>
+<li><strong>Prior ranges</strong> : the allowed range of every fit parameter, and the maximum mutual inclination of non-transiting planets. <em>Edit...</em> opens a window (next section); the line shows what was changed.</li>
 <li><strong>Work folder</strong> : where the configuration and the results are written (default <code>&lt;TTVFitterFolder&gt;/photodyn</code>).</li>
 <li><strong>photodyn folder</strong> : the folder with <code>photodyn2p.py</code>.</li>
 </ul>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=ad7e90b6">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<h2 id="Prior-ranges">Prior ranges<a class="anchor-link" href="#Prior-ranges">¶</a></h2><p>Every fit parameter can only take values inside a range: the <em>prior range</em> (a uniform prior: inside the range all values are equally likely a priori, outside it they are impossible). photodyn chooses sensible default ranges. <strong>Prior ranges : Edit...</strong> shows them for the current planets and data, and lets you change them. The configuration is written first, so the list always matches the table.</p>
+<p><strong>General limits</strong></p>
+<ul>
+<li><strong>Maximum eccentricity</strong> (default 0.5): for all planets. Lower it for compact systems where high eccentricities would be unstable anyway.</li>
+<li><strong>Maximum |impact parameter|</strong> (default 1.0) of the transiting planets.</li>
+<li><strong>Maximum mutual inclination of non-transiting planets</strong> (default 15 degrees): the angle between the orbit of a non-transiting planet and the orbit of the first transiting planet. Systems with several planets close together are nearly flat, hence the default. Raise it (up to 90 degrees, or <em>no limit</em>) if you expect a strongly tilted perturber. Note: the <em>Thorough</em> perturber search tries orientations every 3 degrees within this range, so 30 degrees doubles its run time.</li>
+</ul>
+<p><strong>Fit parameters.</strong> The table lists every parameter with its description, unit and default range. Enter a <em>Min</em> and/or <em>Max</em> to change the range; leave both empty to keep the default. Examples:</p>
+<ul>
+<li><code>P_b</code> : the period window of planet b (by default ±0.3 % around the period in the planet table).</li>
+<li><code>cosi_c</code> : the orientation of a non-transiting planet c (cos i = 0 is edge-on).</li>
+<li><code>dOm</code> (or <code>dOm_c</code> with three or more planets) : the orientation of the orbit of c on the sky, relative to the first planet [degrees].</li>
+<li><code>mstar</code>, <code>rstar</code> : the stellar mass and radius have a Gaussian prior (Step 1); their range is ±6 sigma by default.</li>
+<li>RV offsets and jitters, light-curve parameters (in photodynamical mode).</li>
+</ul>
+<p>Parameters marked <em>(log scale)</em> are fitted as a logarithm; enter them as ordinary values (e.g. a jitter of 2 m/s). Masses are set in the planet table (<em>Mass min</em>, <em>Mass max</em>); the orbital phases are not listed (they are periodic). For a planet with <em>Search P</em>, the period range is set by the perturber search itself.</p>
+<p><em>All defaults</em> clears every change. The ranges are kept while the window is open and are written into <code>config.json</code>; the log of every run lists the ranges that differ from the default ("bounds cosi_c: [-0.4, 0.4] (default [-1, 1])").</p>
+<p>Be careful: a range that excludes the true solution forces the fit to a wrong answer, at the edge of the range. If a result lies at the edge of a range you narrowed, widen it again.</p>
 </div>
 </div>
 </div>
@@ -7988,7 +8017,7 @@ a.anchor-link {
 <tr>
 <td>orientation of the perturber's orbit</td>
 <td>fixed at the <em>cos i</em> of the table</td>
-<td>searched: mutual inclination 0-15 degrees and its direction</td>
+<td>searched: mutual inclination within its prior range (default 0-15 degrees) and its direction</td>
 </tr>
 <tr>
 <td>maximum-likelihood fit at the end</td>
@@ -8007,7 +8036,7 @@ a.anchor-link {
 </tr>
 </tbody>
 </table>
-<p><em>Why the orientation matters.</em> The TTVs of the transiting planet depend strongly on how the orbit of the perturber is tilted relative to the orbit of the transiting planet: in the example, tilting the node of the perturber by only half a degree shifts the transit times by more than half an hour. Transits do not tell this tilt. With a wrong tilt the fit can still find the right period, but it compensates with a wrong mass and wrong eccentricities. The <em>Thorough</em> search therefore tries 40 orientations (5 mutual inclinations between 0 and 15 degrees x 8 tilt directions, two short fits each), and starts a full fit from the 3 best. This is repeated for each of the 3 best candidates of the screening, so a candidate that ranked only second or third in the screening (with the wrong orientation) can still win.</p>
+<p><em>Why the orientation matters.</em> The TTVs of the transiting planet depend strongly on how the orbit of the perturber is tilted relative to the orbit of the transiting planet: in the example, tilting the node of the perturber by only half a degree shifts the transit times by more than half an hour. Transits do not tell this tilt. With a wrong tilt the fit can still find the right period, but it compensates with a wrong mass and wrong eccentricities. The <em>Thorough</em> search therefore tries 40 orientations (5 mutual inclinations between 0 and 15 degrees x 8 tilt directions, two short fits each; with a larger maximum mutual inclination, one more row of 8 per 3 degrees), and starts a full fit from the 3 best. This is repeated for each of the 3 best candidates of the screening, so a candidate that ranked only second or third in the screening (with the wrong orientation) can still win.</p>
 <p><em>Which to choose?</em> Use <strong>Thorough</strong> when you want the perturber itself: its mass, its orbit, a start for the light-curve fit or the MCMC. Use <strong>Quick</strong> for a first look, or when a resonance and a period are all you need. The run times grow with the number of mid-times and planets, and roughly with 1 / <em>Processes</em>; leave the computer on (and, under WSL, the terminal open) during a <em>Thorough</em> search.</p>
 <p>The ranking is written to <code>perturber_search/perturber_search.md</code>: the lower the <em>prefit total</em>, the better.</p>
 <img alt="No description has been provided for this image" src="./help_figures/PhotoDyn_search.png"/>
@@ -8101,7 +8130,8 @@ a.anchor-link {
 <h2 id="Limitations-of-this-version">Limitations of this version<a class="anchor-link" href="#Limitations-of-this-version">¶</a></h2><p>This is a development version (photodyn 2.0.dev):</p>
 <ul>
 <li><strong>The orientation of the orbit of a non-transiting perturber is only partly determined.</strong> The <em>Thorough</em> search finds the mutual inclination, but not on which side the orbit is tilted (mirror solutions fit equally well). The mass found is reliable in the tested example; check it against RV estimates for real systems.</li>
-<li>The <em>Thorough</em> search assumes a mutual inclination of at most 15 degrees (compact systems are nearly flat). A perturber on a strongly tilted orbit would not be found correctly.</li>
+<li>The <em>Thorough</em> search assumes by default a mutual inclination of at most 15 degrees (compact systems are nearly flat). For a perturber that may be more strongly tilted, raise the limit under <em>Prior ranges</em> (longer run time).</li>
+<li>The prior ranges are not saved with the window: they are lost when the window is closed (they remain in <code>config.json</code>).</li>
 <li>The MCMC for uncertainties is available in photodyn itself (its own GUI or the command line), not yet in this window.</li>
 <li>The perturber search always uses the mid-times (it would be far too slow on light curves).</li>
 <li>Computations are long: a <em>Quick</em> perturber search takes about an hour on 8 cores, a <em>Thorough</em> one about 2.5 hours, and longer with more data, more planets or fewer cores.</li>

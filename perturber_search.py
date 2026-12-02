@@ -115,6 +115,7 @@ def run_candidate(cfg_path, cfg, pert, cand, k, outroot, a, stage="screen", npro
         if p["name"] == pert:
             p["P"] = cand["P"]
             p["P_bounds"] = cand["window"]
+    (c.get("bounds") or {}).pop("P_" + pert, None)    # the candidate window sets the period of the perturber
     if stage == "screen":
         pop, mi, top, pol = a.screen_popsize, a.screen_maxiter, a.screen_top, a.screen_polish
     elif stage == "grid":
@@ -203,7 +204,9 @@ def main():
                          "search (--geometry-grid) frees it afterwards.")
     ap.add_argument("--geometry-grid", type=int, default=0, metavar="K",
                     help="geometry search for the K best candidates: grid over (i_mut, psi), then a full prefit")
-    ap.add_argument("--grid-imut", type=int, default=5, help="number of i_mut values (within the prior bounds)")
+    ap.add_argument("--grid-imut", type=int, default=None,
+                    help="number of i_mut values within the prior bounds (default: spacing of at most 3 deg, at "
+                         "least 5 values: 5 for the default bound of 15 deg, 10 for 30 deg)")
     ap.add_argument("--grid-psi", type=int, default=8, help="number of psi values over 360 deg")
     ap.add_argument("--grid-popsize", type=int, default=10)
     ap.add_argument("--grid-maxiter", type=int, default=60)
@@ -396,7 +399,8 @@ def geometry_search(a, cfg, pert_cfg, cand, k):
     cd = {key: cand[key] for key in keys}
     bnd = pert_cfg.get("i_mut_bounds") or cfg.get("i_mut_bounds_nontransiting") or [0.0, 15.0]
     lo, hi = float(bnd[0]), float(bnd[1])
-    imuts = [lo + (hi - lo) * (i + 0.5) / a.grid_imut for i in range(a.grid_imut)]
+    n_imut = a.grid_imut or max(5, int(np.ceil((hi - lo) / 3.0 - 1e-9)))
+    imuts = [lo + (hi - lo) * (i + 0.5) / n_imut for i in range(n_imut)]
     psis = [-180.0 + 360.0 * j / a.grid_psi for j in range(a.grid_psi)]
     pts = [(im, ps) for im in imuts for ps in psis]
     name = f"geo{k:02d}_{cd['resonance'].replace(':', '-')}_{cd['side']}_{cd['sign']}"

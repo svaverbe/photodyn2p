@@ -206,13 +206,44 @@ configuration gives no period for c.
   process group per search, or a SIGTERM handler in perturber_search.py that terminates its children, and
   `terminate()` before `kill()` in the window.
 
-**State at the end of 2026-12-02 (resume here).**
-- Next:
-  1. re-check example_3p_2tr1nt prefit + ML (m_d = 0.35 M_J), since the prefit geometry default changed
+**Prior ranges of all fit parameters (2026-12-02).**
+- Core: configuration key `bounds` = {parameter: [lo, hi]} replaces the default box of any fit parameter (internal
+  names and units, as listed by `photodyn2p.py config.json --list-params`, which prints one line
+  `PARAMS_JSON {...}` with the default and used bounds, without creating an output folder). The log of every run
+  lists the changed ranges; unknown names give a warning and are ignored; lo >= hi stops with an error. The prefit
+  eccentricity box is now the intersection of `ecc_search` and the prior bounds of ecosw / esinw.
+- `perturber_search.py`: a `bounds` entry for the period of the perturber is dropped (the candidate window sets it);
+  `--grid-imut` defaults to a spacing of at most 3 deg (5 values for the default 15 deg, 10 for 30 deg).
+- Adapter: `bounds`, `ecc_max`, `b_max`, `imut_max` (-> `i_mut_bounds_nontransiting`, None = no bound); the
+  bound of a searched period is dropped.
+- PhotoDyn.py: row *Prior ranges* (summary + *Edit...*) under *Data and run settings*. The dialog shows the
+  general limits (maximum eccentricity, |b|, mutual inclination of non-transiting planets up to 90 deg or no
+  limit) and a table of all parameters (description, unit, default range, Min / Max; ln parameters entered as
+  values; masses stay in the planet table, phases are not listed). Help page section *Prior ranges*, README.
+- Tests (offscreen, short): dialog -> config.json (bounds, i_mut [0, 30], ecc_max), refusal of Min >= Max,
+  P bound kept for a planet with a period and dropped with *Search P*; the core logs the ranges; a 3-generation
+  prefit uses i_mut in [0, 30] and the narrowed ecc box. Regression unchanged: 325.60, -7048.98, 486.40,
+  407.33, -80467.84.
+- Not yet: the ranges are not saved with the window (only in config.json); in a *Perturber search* (always
+  mode ttv) ranges of light-curve parameters give an 'ignored' warning in the log.
+
+**State at the end of 2026-12-02 (resume here).** No long runs were started; the next sessions should begin with
+the short items.
+- Plan, short (no long runs):
+  1. *Stop* of the perturber search must also stop its photodyn2p.py sub-processes (verified that they keep
+     running): start each sub-process in its own process group / keep their handles, SIGTERM handler in
+     perturber_search.py that terminates them; in PhotoDyn.py `terminate()`, then `kill()` after a timeout
+     (on Windows: kill the process tree).
+  2. Save and load the window state per system (planets, data files, settings, prior ranges) as a JSON project
+     file in the work folder, so the prior ranges survive closing the window.
+  3. Filter the `bounds` by mode (do not pass light-curve ranges to the perturber search).
+- Plan, long runs (later, one at a time, WSL terminal kept open):
+  4. re-check example_3p_2tr1nt prefit + ML (m_d = 0.35 M_J), since the prefit geometry default changed
      (mutual, bounded) and ML now restarts;
-  2. Stop of the perturber search: also stop its sub-processes (see above);
-  3. Kepler-88.
-- Later: GUI option for the bounds of all fit parameters (including `i_mut_bounds`).
+  5. Thorough search with maximum mutual inclination 30 deg on example_2p_hidden (~4 h): does it still find
+     3:2 outer wide and m_c ~0.12-0.13 M_J, and how much does the run time grow?
+  6. Kepler-88 (b transiting, c non-transiting; Nesvorny et al. 2013) with the mid-times from exoplanetpie.
+- Later: MCMC on the window.
 
 ## Open problem and options (step 2b)
 

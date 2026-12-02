@@ -43,6 +43,11 @@ plus non-transiting perturbers, with a known period or with a period to be found
     the synthetic test.
   - *Quick* (`--refine 2`): a full prefit of the 2 best candidates with the orientation fixed at the configured
     cos i. Period and resonance only (the mass can be far off); ~1 h on 8 cores.
+- **Prior ranges: Edit...** lists the fit parameters of the current configuration with their default ranges
+  (`photodyn2p.py --list-params`) and lets you change any of them, plus the general limits: maximum eccentricity,
+  maximum |b|, and the maximum mutual inclination of non-transiting planets (default 15 deg; also the range of
+  the orientation grid of the Thorough search). Written to `config.json` as `bounds`, `ecc_max`, `b_max`,
+  `i_mut_bounds_nontransiting`.
 - **Check ln p** verifies that everything is read correctly (counts of mid-times and RVs in the log).
 - **Prefit + ML** runs the global search and the maximum-likelihood fit; results (summary, figures) appear
   under *Output files*.

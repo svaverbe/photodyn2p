@@ -126,7 +126,9 @@ def build_config(system, workdir):
       rv_file (optional), floor_min, mode ('ttv' or 'photodyn'), search (dict, optional), mcmc (dict, optional),
       photodyn mode: lightcurves (list of exoplanetpie light-curve CSV files), gp (bool), prot_bounds, dilution
       ('fixed' or 'free'); optional start_json (its t_start is used, so that the elements are compatible),
-      t_start / t_end / dt.
+      t_start / t_end / dt;
+      prior ranges (optional): bounds = {parameter: [lo, hi]} (photodyn names, internal units), ecc_max,
+      b_max, imut_max (upper bound [deg] of the mutual inclination of non-transiting planets; None = no bound).
     Writes the photodyn mid-time files into workdir and returns (config dict, path of config.json).
     """
     os.makedirs(workdir, exist_ok=True)
@@ -162,9 +164,15 @@ def build_config(system, workdir):
                optimize=dict(maxiter_nuis=50, maxiter=400),
                mcmc=dict(dict(enabled=False, nwalkers=0, steps=3000, init_hessian=True, backend="chain.h5"),
                          **(system.get("mcmc") or {})))
-    for k in ("t_start", "t_end", "dt"):
+    for k in ("t_start", "t_end", "dt", "ecc_max", "b_max"):
         if system.get(k) is not None:
             cfg[k] = float(system[k])
+    if system.get("bounds"):
+        searched = {"P_" + pc["name"] for p, pc in zip(system["planets"], planets) if p.get("search")}
+        cfg["bounds"] = {k: [float(v[0]), float(v[1])] for k, v in system["bounds"].items()
+                         if k not in searched}                 # a searched period is set by the perturber search
+    if "imut_max" in system:
+        cfg["i_mut_bounds_nontransiting"] = None if system["imut_max"] is None else [0.0, float(system["imut_max"])]
     if system.get("start_json"):
         st = os.path.abspath(system["start_json"])
         cfg["start_json"] = st

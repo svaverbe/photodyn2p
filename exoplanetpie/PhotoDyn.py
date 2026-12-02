@@ -19,7 +19,7 @@ from PySide6.QtGui import QPixmap
 from PySide6.QtCore import QRect, QUrl
 from PySide6.QtGui import QDesktopServices
 from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog, QFormLayout, QFrame, QGroupBox,
-                               QToolButton, QScrollArea,
+                               QToolButton, QScrollArea, QApplication, QDialog, QDialogButtonBox,
                                QHBoxLayout, QHeaderView, QLabel, QLineEdit, QListWidget, QMessageBox,
                                QPlainTextEdit, QPushButton, QSpinBox, QSplitter, QTableWidget, QTableWidgetItem,
                                QVBoxLayout, QWidget)
@@ -45,6 +45,176 @@ SEARCH_MODES = [
      "first look, or when the period is all you need."),
 ]
 
+DEFAULT_PRIOR = dict(bounds={}, ecc_max=0.5, b_max=1.0, imut_max=15.0)
+
+
+def describe_param(name, ref, tags):
+    """(description, unit, ln) of a photodyn fit parameter; ln: the parameter is the natural log of the value."""
+    ln = name.startswith("ln_") or "_ln_" in name
+    tag = name.rsplit("_", 1)[-1]
+    seg = name.split("_", 1)[0][1:] if name[:1] == "s" and name.split("_", 1)[0][1:].isdigit() else None
+    if name.startswith("P_"):
+        return f"osculating period of {tag}", "d", ln
+    if name.startswith(("ecosw_", "esinw_")):
+        return f"{'e cos w' if name.startswith('ecosw') else 'e sin w'} of {tag}", "", ln
+    if name.startswith("b_"):
+        return f"impact parameter of {tag}", "", ln
+    if name.startswith("cosi_"):
+        return f"cos i of {tag} (non-transiting)", "", ln
+    if name == "dOm":
+        other = next(t for t in tags if t != ref)
+        return f"node of {other} relative to {ref}", "deg", ln
+    if name.startswith("dOm_"):
+        return f"node of {tag} relative to {ref}", "deg", ln
+    if name == "mstar":
+        return "stellar mass (Gaussian prior; box = mean +- 6 sigma)", "Msun", ln
+    if name == "rstar":
+        return "stellar radius (Gaussian prior; box = mean +- 6 sigma)", "Rsun", ln
+    if name.startswith("rp_"):
+        return f"Rp/R* of {tag}", "", ln
+    if name in ("q1", "q2"):
+        return f"limb darkening {name} (Kipping)", "", ln
+    if name == "ln_ttjit":
+        return "extra mid-time jitter", "d", ln
+    if name.startswith("rv_off_"):
+        return f"RV offset, instrument {tag}", "m/s", ln
+    if name.startswith("rv_ln_jit_"):
+        return f"RV jitter, instrument {tag}", "m/s", ln
+    where = f"segment {seg}" if seg else "RVs"
+    for key, text, unit in (("ln_sig", "GP amplitude", ""), ("ln_Prot", "GP rotation period", "d"),
+                            ("ln_Q0", "GP quality factor Q0", ""), ("ln_dQ", "GP quality difference dQ", ""),
+                            ("f_gp", "GP mixing fraction", ""), ("ln_jit", "photometric jitter", ""),
+                            ("F0", "flux offset", ""), ("_D", "dilution", "")):
+        if key in name:
+            return f"{text}, {where}", unit, ln
+    return name, "", ln
+
+
+class PriorDialog(QDialog):
+    """Prior ranges of all fit parameters: the general limits (eccentricity, impact parameter, mutual inclination of
+    non-transiting planets) and a table with the box of every parameter (empty = photodyn default). Masses are set
+    in the planet table, the phases are periodic: both are not listed."""
+
+    def __init__(self, parent, info, prior, hidden):
+        super().__init__(parent)
+        self.setWindowTitle("Prior ranges")
+        self.resize(900, 640)
+        self.info, self.prior = info, prior
+        v = QVBoxLayout(self)
+        g = QGroupBox("General limits")
+        f = QFormLayout(g)
+        self.ecc_max = parent._dbl(prior["ecc_max"], 0.05, 0.95, 2)
+        f.addRow("Maximum eccentricity (all planets)", self.ecc_max)
+        self.b_max = parent._dbl(prior["b_max"], 0.1, 2.0, 2)
+        f.addRow("Maximum |impact parameter| (transiting planets)", self.b_max)
+        self.imut = parent._dbl(prior["imut_max"] if prior["imut_max"] is not None else 15.0, 1.0, 90.0, 1)
+        self.imut_free = QCheckBox("no limit")
+        self.imut_free.setChecked(prior["imut_max"] is None)
+        self.imut_free.toggled.connect(lambda on: self.imut.setEnabled(not on))
+        self.imut.setEnabled(prior["imut_max"] is not None)
+        f.addRow("Maximum mutual inclination of non-transiting planets [deg]", parent._row(self.imut, self.imut_free))
+        note = QLabel("Mutual inclination: relative to the orbit of the first transiting planet. Compact systems are "
+                      "nearly flat; 15 deg is the default. A larger limit widens the orientation grid of the "
+                      "<i>Thorough</i> perturber search (one grid row per 3 deg: 30 deg doubles its run time). "
+                      "The prefit searches eccentricities up to about 0.4 whatever the maximum above.")
+        note.setWordWrap(True)
+        f.addRow(note)
+        v.addWidget(g)
+
+        self.rows = [r for r in info["params"] if not r["name"].startswith(("phi_", "log_q_")) and r["name"] not in hidden]
+        tags = sorted({r["name"].rsplit("_", 1)[-1] for r in info["params"] if r["name"].startswith("P_")})
+        self.table = QTableWidget(len(self.rows), 6)
+        self.table.setHorizontalHeaderLabels(["Parameter", "Description", "Unit", "Default range", "Min", "Max"])
+        self.table.horizontalHeader().setSectionResizeMode(QHeaderView.ResizeToContents)
+        self.table.horizontalHeader().setSectionResizeMode(1, QHeaderView.Stretch)
+        for c in (4, 5):
+            self.table.horizontalHeader().setSectionResizeMode(c, QHeaderView.Interactive)
+            self.table.setColumnWidth(c, 100)
+        ro = Qt.ItemIsSelectable | Qt.ItemIsEnabled
+        for k, r in enumerate(self.rows):
+            desc, unit, ln = describe_param(r["name"], info["ref"], tags)
+            r["ln"] = ln
+            for c, txt in enumerate((r["name"], desc + (" (log scale)" if ln else ""), unit, "")):
+                it = QTableWidgetItem(txt)
+                it.setFlags(ro)
+                self.table.setItem(k, c, it)
+            user = prior["bounds"].get(r["name"])
+            for c, j in ((4, 0), (5, 1)):
+                self.table.setItem(k, c, QTableWidgetItem("" if user is None else self._fmt(self._show(user[j], ln))))
+        self._defaults()
+        self.ecc_max.valueChanged.connect(self._defaults)
+        self.b_max.valueChanged.connect(self._defaults)
+        v.addWidget(QLabel("Fit parameters: leave Min / Max empty for the default range. Masses: columns Mass min / "
+                           "Mass max of the planet table."))
+        v.addWidget(self.table)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel | QDialogButtonBox.Reset)
+        bb.accepted.connect(self.accept)
+        bb.rejected.connect(self.reject)
+        bb.button(QDialogButtonBox.Reset).setText("All defaults")
+        bb.button(QDialogButtonBox.Reset).clicked.connect(self.reset)
+        v.addWidget(bb)
+
+    @staticmethod
+    def _show(x, ln):
+        import math
+        return math.exp(x) if ln else x
+
+    @staticmethod
+    def _fmt(x):
+        return f"{x:.6g}"
+
+    def _default(self, r):
+        lo, hi = r["default_lo"], r["default_hi"]
+        if r["name"].startswith(("ecosw_", "esinw_")):        # default box follows the maximum eccentricity
+            lo, hi = -self.ecc_max.value(), self.ecc_max.value()
+        elif r["name"].startswith("b_"):
+            lo, hi = (0.0 if r["name"] == "b_" + self.info["ref"] else -self.b_max.value()), self.b_max.value()
+        return lo, hi
+
+    def _defaults(self, *_):
+        for k, r in enumerate(self.rows):
+            lo, hi = self._default(r)
+            self.table.item(k, 3).setText(f"{self._fmt(self._show(lo, r['ln']))} .. {self._fmt(self._show(hi, r['ln']))}")
+
+    def reset(self):
+        self.ecc_max.setValue(DEFAULT_PRIOR["ecc_max"])
+        self.b_max.setValue(DEFAULT_PRIOR["b_max"])
+        self.imut.setValue(DEFAULT_PRIOR["imut_max"])
+        self.imut_free.setChecked(False)
+        for k in range(len(self.rows)):
+            self.table.item(k, 4).setText("")
+            self.table.item(k, 5).setText("")
+
+    def result_prior(self):
+        """The prior ranges entered, or raise ValueError with a message."""
+        import math
+        bounds = {}
+        for k, r in enumerate(self.rows):
+            a, b = (self.table.item(k, c).text().strip() for c in (4, 5))
+            if not (a or b):
+                continue
+            dlo, dhi = self._default(r)
+            try:
+                lo = (math.log(float(a)) if r["ln"] else float(a)) if a else dlo
+                hi = (math.log(float(b)) if r["ln"] else float(b)) if b else dhi
+            except ValueError:
+                raise ValueError(f"{r['name']}: Min and Max must be numbers"
+                                 f"{' > 0 (log scale)' if r['ln'] else ''}.")
+            if not lo < hi:
+                raise ValueError(f"{r['name']}: Min must be below Max.")
+            bounds[r["name"]] = [lo, hi]
+        keep = {n: v for n, v in self.prior["bounds"].items() if n not in {r["name"] for r in self.rows}}
+        return dict(bounds={**keep, **bounds}, ecc_max=self.ecc_max.value(), b_max=self.b_max.value(),
+                    imut_max=None if self.imut_free.isChecked() else self.imut.value())
+
+    def accept(self):
+        try:
+            self.prior_out = self.result_prior()
+        except ValueError as e:
+            QMessageBox.warning(self, "Prior ranges", str(e))
+            return
+        super().accept()
+
 
 class PhotoDyn(QWidget):
     def __init__(self, ouder=None):
@@ -53,6 +223,7 @@ class PhotoDyn(QWidget):
         self.ini = getattr(ouder, "ini", None)
         self.proc = None
         self.settings = QSettings("exoplanetpie", "PhotoDyn")
+        self.prior = json.loads(json.dumps(DEFAULT_PRIOR))
 
     # ------------------------------------------------------------------------------------------------ UI
     def Initialiseer(self):
@@ -147,6 +318,11 @@ class PhotoDyn(QWidget):
         self.search_mode.currentIndexChanged.connect(self._search_mode_changed)
         self._search_mode_changed()
         f.addRow("Perturber search", self.search_mode)
+        self.prior_label = QLabel()
+        pb = QPushButton("Edit...")
+        pb.clicked.connect(self.edit_priors)
+        f.addRow("Prior ranges", self._row(self.prior_label, pb))
+        self._prior_summary()
         self.workdir = QLineEdit(self._default_workdir())
         f.addRow("Work folder", self._browse_row(self.workdir, "Work folder", None, folder=True))
         self.core = QLineEdit(self.settings.value("photodyn_folder", ""))
@@ -365,7 +541,9 @@ class PhotoDyn(QWidget):
                                                        rstar=[self.rstar.value(), self.rstar_s.value()]),
                       planets=pls, floor_min=self.floor.value(), rv_file=self.rv.text().strip() or None,
                       rv_jitter=self.rv_jit.value(), search=dict(maxiter=self.gens.value()), mode=mode,
-                      start_json=self.start.text().strip() or None)
+                      start_json=self.start.text().strip() or None,
+                      ecc_max=self.prior["ecc_max"], b_max=self.prior["b_max"], imut_max=self.prior["imut_max"],
+                      bounds=dict(self.prior["bounds"]))
         if mode == "photodyn":
             lcs = [self.lc_list.item(i).text() for i in range(self.lc_list.count())]
             if not lcs:
@@ -383,6 +561,48 @@ class PhotoDyn(QWidget):
         if not quiet:
             self.log.appendPlainText(f"configuration written: {path}")
         return path
+
+    def _prior_summary(self):
+        p, d = self.prior, DEFAULT_PRIOR
+        parts = []
+        if p["bounds"]:
+            parts.append(f"{len(p['bounds'])} parameter range(s) changed")
+        if p["imut_max"] != d["imut_max"]:
+            parts.append("mutual inclination: no limit" if p["imut_max"] is None else f"mutual inclination <= {p['imut_max']:g} deg")
+        if p["ecc_max"] != d["ecc_max"]:
+            parts.append(f"e < {p['ecc_max']:g}")
+        if p["b_max"] != d["b_max"]:
+            parts.append(f"|b| <= {p['b_max']:g}")
+        self.prior_label.setText("; ".join(parts) if parts else "defaults (mutual inclination <= 15 deg, e < 0.5)")
+
+    def edit_priors(self):
+        """Ask photodyn for the fit parameters of the current configuration and their ranges, then edit them."""
+        import subprocess
+        cfg, core = self.write_config(quiet=True), self._core("photodyn2p.py")
+        if not (cfg and core):
+            return
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            r = subprocess.run([sys.executable, core, cfg, "--list-params"], cwd=self.workdir.text().strip(),
+                               capture_output=True, text=True, timeout=300)
+        except Exception as e:
+            r = None
+            err = str(e)
+        finally:
+            QApplication.restoreOverrideCursor()
+        line = next((ln for ln in (r.stdout.splitlines() if r else []) if ln.startswith("PARAMS_JSON ")), None)
+        if line is None:
+            err = (r.stdout[-1500:] + r.stderr[-1500:]) if r else err
+            QMessageBox.warning(self, "Photodynamics", f"Could not read the fit parameters from photodyn:\n{err}")
+            return
+        info = json.loads(line[len("PARAMS_JSON "):])
+        hidden = {"P_" + pc["name"] for p, pc in zip(self.planets(), self.cfg["planets"]) if p.get("search")}
+        dlg = PriorDialog(self, info, self.prior, hidden)
+        if dlg.exec() == QDialog.Accepted:
+            self.prior = dlg.prior_out
+            self._prior_summary()
+            self.write_config(quiet=True)
+            self.log.appendPlainText("prior ranges: " + self.prior_label.text())
 
     def _core(self, script):
         folder = self.core.text().strip()
