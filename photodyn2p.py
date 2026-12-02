@@ -910,6 +910,19 @@ def _init_worker(prob, x_full=None, idx=None):
     _W["prob"], _W["x"], _W["idx"] = prob, x_full, idx
 
 
+def _worker_default_sigterm():
+    """Pool workers are forked from the main process and inherit its SIGTERM handler ('aborted (SIGTERM)').
+    close_pool terminates them with SIGTERM, so without this every normal end of a pool printed that message
+    once per worker. Workers only need to die quietly."""
+    import signal
+    signal.signal(signal.SIGTERM, signal.SIG_DFL)
+
+
+def _init_pool_worker(prob, x_full=None, idx=None):
+    _worker_default_sigterm()
+    _init_worker(prob, x_full, idx)
+
+
 def _lnprob_worker(x):
     return _W["prob"].lnprob(x)
 
@@ -927,7 +940,7 @@ def make_pool(nproc, prob, x_full=None, idx=None):
         return None
     import multiprocessing as mp
     return mp.get_context("fork" if sys.platform != "win32" else "spawn").Pool(
-        nproc, initializer=_init_worker, initargs=(prob, x_full, idx))
+        nproc, initializer=_init_pool_worker, initargs=(prob, x_full, idx))
 
 
 # ===========================================================================
@@ -1384,6 +1397,7 @@ def _prefit_obj(v):
 
 
 def _init_prefit_worker(pre):
+    _worker_default_sigterm()
     _W["pre"] = pre
 
 

@@ -30,6 +30,20 @@ import photodyn_adapters as A  # noqa: E402
 COLS = ["Name", "Transiting", "P [d]", "Mid-times (XML)", "Mass unit", "Mass min", "Mass max", "b / cos i",
         "Search P", "Rp/R*"]
 MODES = [("ttv", "Mid-transit times (+ RVs)"), ("photodyn", "Light curves: photodynamical (+ mid-times, RVs)")]
+# Perturber search: (key, label, perturber_search.py arguments, explanation). Run times: example_2p_hidden
+# (90 mid-times, 30 RVs, 24 candidate periods) on 8 CPUs; they scale roughly with 1 / Processes.
+SEARCH_MODES = [
+    ("thorough", "Thorough: + orbit orientation and ML fit (~2.5 h on 8 cores)", ["--geometry-grid", "3", "--ml"],
+     "Screening of all candidate periods, then for the 3 best a grid over the orientation of the perturber's orbit "
+     "(mutual inclination x tilt direction, 40 points, 2 short fits each) followed by a full fit with free "
+     "orientation, and finally a maximum-likelihood fit of the winner (perturber_search/ml/).\n"
+     "Finds the period AND a reliable mass and orbit of the perturber. Recommended."),
+    ("quick", "Quick: period only (~1 h on 8 cores)", ["--refine", "2"],
+     "Screening of all candidate periods, then a full fit of the 2 best with the orientation of the perturber's "
+     "orbit fixed at the configured cos i.\n"
+     "Finds the period and the resonance reliably, but the mass and the eccentricities can be far off. Use it for a "
+     "first look, or when the period is all you need."),
+]
 
 
 class PhotoDyn(QWidget):
@@ -124,6 +138,15 @@ class PhotoDyn(QWidget):
         f.addRow("Prefit generations", self.gens)
         self.nproc = QSpinBox(); self.nproc.setRange(1, 128); self.nproc.setValue(max(1, (os.cpu_count() or 2) - 1))
         f.addRow("Processes", self.nproc)
+        self.search_mode = QComboBox()
+        for key, text, _args, tip in SEARCH_MODES:
+            self.search_mode.addItem(text, key)
+            self.search_mode.setItemData(self.search_mode.count() - 1, tip, Qt.ToolTipRole)
+        i = self.search_mode.findData(self.settings.value("search_mode", "thorough"))
+        self.search_mode.setCurrentIndex(max(0, i))
+        self.search_mode.currentIndexChanged.connect(self._search_mode_changed)
+        self._search_mode_changed()
+        f.addRow("Perturber search", self.search_mode)
         self.workdir = QLineEdit(self._default_workdir())
         f.addRow("Work folder", self._browse_row(self.workdir, "Work folder", None, folder=True))
         self.core = QLineEdit(self.settings.value("photodyn_folder", ""))
@@ -267,6 +290,11 @@ class PhotoDyn(QWidget):
                                            options=QFileDialog.DontUseNativeDialog)
         if p:
             self.table.setItem(r, 3, QTableWidgetItem(p))
+
+    def _search_mode_changed(self, *_):
+        key = self.search_mode.currentData()
+        self.search_mode.setToolTip(next(t for k, _l, _a, t in SEARCH_MODES if k == key))
+        self.settings.setValue("search_mode", key)
 
     def _mode_changed(self, *_):
         self.lc_box.setEnabled(self.current_mode() == "photodyn")
@@ -418,8 +446,11 @@ class PhotoDyn(QWidget):
         if not (cfg and core):
             return
         tag = self.cfg["planets"][cand[0]]["name"]
-        self._start([core, cfg, "--perturber", tag, "--refine", "2", "--nproc", str(self.nproc.value()),
-                     "--outdir", "perturber_search"], f"perturber search for {tags[cand[0]]}")
+        key = self.search_mode.currentData()
+        label, args, tip = next((lb, a, t) for k, lb, a, t in SEARCH_MODES if k == key)
+        self._start([core, cfg, "--perturber", tag, *args, "--nproc", str(self.nproc.value()),
+                     "--outdir", "perturber_search"], f"perturber search ({key}) for {tags[cand[0]]}")
+        self.log.appendPlainText(f"perturber search: {label}\n{tip}\n")
 
     def stop(self):
         if self.proc is not None:
@@ -430,7 +461,9 @@ class PhotoDyn(QWidget):
         self.log.moveCursor(self.log.textCursor().MoveOperation.End)
         self.log.insertPlainText(txt)
         for line in txt.splitlines():
-            if "generation" in line or "step " in line or "MCMC step" in line or "prefit per candidate" in line:
+            if any(k in line for k in ("generation", "step ", "MCMC step", "prefit per candidate", "runs done",
+                                       "geometry search for", "grid done", "full prefit", "maximum-likelihood fit",
+                                       "restart ")):
                 self.status.setText("running: " + line.strip()[:90])
 
     def _done(self, code, _status):
@@ -445,7 +478,7 @@ class PhotoDyn(QWidget):
     def list_files(self):
         self.files.clear()
         wd = self.workdir.text().strip()
-        for sub in ("output_ttv", "output_photodyn", "output", "perturber_search"):
+        for sub in ("output_ttv", "output_photodyn", "output", "perturber_search", os.path.join("perturber_search", "ml")):
             d = os.path.join(wd, sub)
             if os.path.isdir(d):
                 for f in sorted(os.listdir(d)):

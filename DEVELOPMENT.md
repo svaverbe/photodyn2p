@@ -172,19 +172,46 @@ configuration gives no period for c.
   The two mirror modes differ by 0.7 in ln p: a real near-degeneracy. Both are above the truth (407.33).
 - Regression (eval at the truth) unchanged: 325.60, 180.56, -7048.98, 486.40, 407.33, -80467.84.
 
-**State at the end of 2026-12-01 (resume here).**
-- Running (detached, survives the session): end-to-end test in `/mnt/d/EXPLORE/TOI3686/photodyn2p/runs_step2b`
-  (`run_e2e.sh`, log `examples_nplanet/example_2p_hidden/e2e.log`, ends with `E2E_DONE` in `e2e_wrap.log`;
-  started 20:56, expected ~80 min). It reuses the 3-seed screening (`scr_config/`, true candidate rank 1) and
-  runs `--refine-only --geometry-grid 3 --ml`. Check: does 3:2 outer wide win the geometry search, and does
-  the ML fit (with restarts) reach ln p ~423 with m_c ~0.12-0.13 M_J?
+**Step 2b.5 — end-to-end test of the search (done, 2026-12-02).**
+- `perturber_search.py config.json --perturber c --refine-only --geometry-grid 3 --ml --nproc 8` on
+  example_2p_hidden, reusing the 3-seed screening of step 2b.3 (the first attempt on 2026-12-01 died after
+  2 min when WSL shut down; rerun 16:15-18:01, 1 h 46 min).
+
+  | candidate (screening rank) | best grid point | full prefit | P' | m_c |
+  |---|---|---|---|---|
+  | 3:2 outer wide (1, true) | 107.7 (7.5, -180) | **100.5** | 5.3103 d | 0.126 M_J |
+  | 5:4 outer wide (2) | 372.2 (13.5, 0) | 361.9 | 4.3968 d | 0.026 M_J |
+  | 4:3 outer wide (3) | 387.2 (13.5, 0) | 373.4 | 4.6976 d | 0.037 M_J |
+
+  25-35 min per grid (80 prefits; 1481, 1790, 2118 s) + 4-6 min per full prefit. Grid points as (i_mut, psi) [deg]. The geometry search turns the small screening margin
+  (323 / 367 / 395) into a clear one (100 against 362).
+- ML from the winner (with restarts): 411.61 -> 421.9 (L-BFGS-B, ABNORMAL) -> 424.0 (restart 1, iteration
+  limit 400) -> 424.0 (restart 2, converged); ln p = 423.98, m_c 0.1283 M_J, P_c 5.3103 d, e_c 0.001,
+  i_mut 8.52 deg (mirror mode, as in step 2b.4), m_b 6.31 M_E. Matches the expectation (~423, 0.12-0.13 M_J).
+- Total run time from scratch on 8 CPUs: screening ~46 min + 3 x ~35 min + ML ~2 min, about 2.5 h.
+- Fix: the log of the ML fit showed `aborted (SIGTERM)` although the run finished normally. The pool workers
+  inherited the SIGTERM handler of the main process, and `close_pool` terminates them with SIGTERM, so each
+  worker printed it. The workers now reset SIGTERM to the default (`_init_pool_worker`,
+  `_init_prefit_worker`). A SIGTERM to the main process still prints the message once and stops the workers.
+  Regression unchanged: 325.60, -7048.98, 486.40, 407.33, -80467.84.
+
+**exoplanetpie: choice of the perturber search (2026-12-02).**
+- `PhotoDyn.py`: setting *Perturber search* under *Data and run settings* (remembered with QSettings):
+  *Thorough* (default) = `--geometry-grid 3 --ml`, *Quick* = `--refine 2` (the former behaviour). The output
+  list also shows `perturber_search/ml/`; the status line follows the screening, grid and ML stages.
+- Help page help_PhotoDyn: the search section explains both options (table, why the orientation matters, which
+  to choose, what to do after the search); example and limitations updated with the results above.
+- Known issue: *Stop* kills perturber_search.py, but its running photodyn2p.py sub-processes (one per
+  candidate / grid point) keep running until they finish (verified). Documented on the help page; to fix: a
+  process group per search, or a SIGTERM handler in perturber_search.py that terminates its children, and
+  `terminate()` before `kill()` in the window.
+
+**State at the end of 2026-12-02 (resume here).**
 - Next:
-  1. evaluate that run; document it here;
-  2. re-check example_3p_2tr1nt prefit + ML (m_d = 0.35 M_J), since the prefit geometry default changed
+  1. re-check example_3p_2tr1nt prefit + ML (m_d = 0.35 M_J), since the prefit geometry default changed
      (mutual, bounded) and ML now restarts;
-  3. decide with the user whether exoplanetpie/PhotoDyn.py calls the search with `--geometry-grid 3 --ml`
-     (now `--refine 2`; runtime would grow to ~2 h on 8 CPUs) and update its help page together;
-  4. Kepler-88.
+  2. Stop of the perturber search: also stop its sub-processes (see above);
+  3. Kepler-88.
 - Later: GUI option for the bounds of all fit parameters (including `i_mut_bounds`).
 
 ## Open problem and options (step 2b)

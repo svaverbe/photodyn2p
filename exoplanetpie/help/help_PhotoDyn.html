@@ -7906,6 +7906,7 @@ a.anchor-link {
 <li><strong>Mid-time error floor</strong> : added (in quadrature) to every mid-time uncertainty [minutes]. Ground-based uncertainties are often too optimistic; 1 to 2 minutes is a safe value.</li>
 <li><strong>Prefit generations</strong> : the length of the global search (200 is a good start; more for many planets).</li>
 <li><strong>Processes</strong> : the number of processor cores to use.</li>
+<li><strong>Perturber search</strong> : <em>Thorough</em> (recommended) or <em>Quick</em>; only used by the button <em>Perturber search</em>. See <em>The perturber search</em> below for the difference.</li>
 <li><strong>Work folder</strong> : where the configuration and the results are written (default <code>&lt;TTVFitterFolder&gt;/photodyn</code>).</li>
 <li><strong>photodyn folder</strong> : the folder with <code>photodyn2p.py</code>.</li>
 </ul>
@@ -7949,8 +7950,8 @@ a.anchor-link {
 <li><strong>Write configuration</strong> : writes <code>config.json</code> and the mid-time files for photodyn in the work folder.</li>
 <li><strong>Check ln p</strong> : a quick check (seconds) that everything is read correctly. Look in the log: the number of mid-times per planet ("mid-times b: 90 (90 in the likelihood)") and of the RVs.</li>
 <li><strong>Prefit + ML</strong> : the fit itself. First a global search over all orbital configurations (the <em>prefit</em>), then a maximum-likelihood fit. This can take from minutes to hours.</li>
-<li><strong>Perturber search</strong> : searches the period of a non-transiting planet with <em>Search P</em> (next section).</li>
-<li><strong>Stop</strong> : stops the running computation.</li>
+<li><strong>Perturber search</strong> : searches the period of a non-transiting planet with <em>Search P</em>, <em>Thorough</em> or <em>Quick</em> as chosen under <em>Data and run settings</em> (next section).</li>
+<li><strong>Stop</strong> : stops the running computation. (A stopped perturber search can leave its sub-computations running for a few minutes; see the limitations.)</li>
 </ul>
 <p>The log shows the progress. When the computation is finished, the result files appear under <em>Output files</em>: click a figure to see it, or a text file to read it in the log.</p>
 </div>
@@ -7963,20 +7964,64 @@ a.anchor-link {
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="The-perturber-search">The perturber search<a class="anchor-link" href="#The-perturber-search">¶</a></h2><p>If a planet shows TTVs but its perturber does not transit, the period of the perturber is unknown. The search works in three steps.</p>
+<h2 id="The-perturber-search">The perturber search<a class="anchor-link" href="#The-perturber-search">¶</a></h2><p>If a planet shows TTVs but its perturber does not transit, the period of the perturber is unknown. The search works in steps.</p>
 <p><strong>1. The super-period.</strong> A planet near a mean-motion resonance with a perturber shows sinusoidal TTVs with a <em>super-period</em> S. The search finds S in a periodogram of the O-C of the transiting planet (the same signal as the <em>Periodic</em> fit of the TTV module).</p>
 <p><strong>2. Candidate periods.</strong> For a perturber near an a:b resonance (P'/P close to a/b), the super-period is</p>
 <p style="text-align:center; font-size:120%"><b>S = 1 / | a/P' − b/P |</b></p>
-<p>so every resonance (2:1, 3:2, 4:3, 5:4, 3:1, 5:3), on both sides of the transiting planet (perturber inside or outside), gives two candidate periods P'. One TTV signal can therefore come from many different perturbers.</p>
-<p><strong>3. A fit per candidate.</strong> For every candidate a short prefit is run, with the period of the perturber restricted to that candidate; the best candidates are then refined with a full prefit. The ranking is written to <code>perturber_search/perturber_search.md</code>: the lower the <em>prefit total</em>, the better.</p>
+<p>so every resonance (2:1, 3:2, 4:3, 5:4, 3:1, 5:3), on both sides of the transiting planet (perturber inside or outside), gives two candidate periods P'. One TTV signal can therefore come from many different perturbers (24 candidates in the example below).</p>
+<p><strong>3. Screening.</strong> For every candidate, three short prefits (different random starts; the best one counts) are run with the period of the perturber restricted to that candidate. This gives a first ranking.</p>
+<p><strong>4. Refinement: Quick or Thorough.</strong> The best candidates are then fitted more carefully. The choice <em>Perturber search</em> under <em>Data and run settings</em> decides how:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th><strong>Quick</strong></th>
+<th><strong>Thorough</strong> (recommended)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>after the screening</td>
+<td>a full prefit of the <strong>2</strong> best candidates</td>
+<td>for the <strong>3</strong> best candidates: a grid over the <strong>orientation of the perturber's orbit</strong>, then a full prefit with free orientation</td>
+</tr>
+<tr>
+<td>orientation of the perturber's orbit</td>
+<td>fixed at the <em>cos i</em> of the table</td>
+<td>searched: mutual inclination 0-15 degrees and its direction</td>
+</tr>
+<tr>
+<td>maximum-likelihood fit at the end</td>
+<td>no (run <em>Prefit + ML</em> yourself)</td>
+<td>yes, in <code>perturber_search/ml/</code></td>
+</tr>
+<tr>
+<td>what you can trust</td>
+<td>period and resonance</td>
+<td>period, resonance, <strong>mass</strong> and orbit</td>
+</tr>
+<tr>
+<td>run time (example below, 8 cores)</td>
+<td>about 1 hour</td>
+<td>about 2.5 hours</td>
+</tr>
+</tbody>
+</table>
+<p><em>Why the orientation matters.</em> The TTVs of the transiting planet depend strongly on how the orbit of the perturber is tilted relative to the orbit of the transiting planet: in the example, tilting the node of the perturber by only half a degree shifts the transit times by more than half an hour. Transits do not tell this tilt. With a wrong tilt the fit can still find the right period, but it compensates with a wrong mass and wrong eccentricities. The <em>Thorough</em> search therefore tries 40 orientations (5 mutual inclinations between 0 and 15 degrees x 8 tilt directions, two short fits each), and starts a full fit from the 3 best. This is repeated for each of the 3 best candidates of the screening, so a candidate that ranked only second or third in the screening (with the wrong orientation) can still win.</p>
+<p><em>Which to choose?</em> Use <strong>Thorough</strong> when you want the perturber itself: its mass, its orbit, a start for the light-curve fit or the MCMC. Use <strong>Quick</strong> for a first look, or when a resonance and a period are all you need. The run times grow with the number of mid-times and planets, and roughly with 1 / <em>Processes</em>; leave the computer on (and, under WSL, the terminal open) during a <em>Thorough</em> search.</p>
+<p>The ranking is written to <code>perturber_search/perturber_search.md</code>: the lower the <em>prefit total</em>, the better.</p>
 <img alt="No description has been provided for this image" src="./help_figures/PhotoDyn_search.png"/>
 <p>How to read the ranking:</p>
 <ul>
 <li>A difference of a few units in the total is not decisive; a difference of tens to hundreds is.</li>
 <li><strong>e at bound</strong> : the solution needs an eccentricity at the edge of the search range. This is usually a wrong period compensated by an extreme orbit: be suspicious of such candidates.</li>
-<li>Compare candidates of the same <em>stage</em>: a refined total is better determined than a screening total.</li>
+<li><strong>stage</strong> : <em>screen</em> (short prefit only), <em>refined</em> (Quick) or <em>geometry</em> (Thorough; the note gives the mutual inclination <em>i_mut</em> and the tilt direction <em>psi</em> that were found). Compare candidates of the same stage: a refined or geometry total is better determined than a screening total.</li>
 </ul>
-<p>After the search, enter the period of the best candidate in the table (untick <em>Search P</em>) and run <strong>Prefit + ML</strong>.</p>
+<p>After the search:</p>
+<ul>
+<li><strong>Thorough</strong> : the result is in <code>perturber_search/ml/</code> (<code>summary.txt</code>, figures, <code>start.json</code>). Enter the period of the winner in the table (untick <em>Search P</em>) and use <code>perturber_search/ml/start.json</code> as <em>Start file</em> for further fits (e.g. the light-curve fit).</li>
+<li><strong>Quick</strong> : enter the period of the best candidate in the table (untick <em>Search P</em>), with <code>perturber_search/best_start.json</code> as <em>Start file</em>, and run <strong>Prefit + ML</strong>. Remember that its mass is not reliable.</li>
+</ul>
 </div>
 </div>
 </div>
@@ -8008,14 +8053,41 @@ a.anchor-link {
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="Example-:-a-planet-with-a-hidden-perturber">Example : a planet with a hidden perturber<a class="anchor-link" href="#Example-:-a-planet-with-a-hidden-perturber">¶</a></h2><p>A synthetic system (made with photodyn itself, so the true answer is known): planet b transits with P = 3.5 days; planet c does not transit, has a period of 5.310 days (close to the 3:2 resonance, outside b) and a mass of 0.12 Jupiter masses. There are 90 mid-times of b and 30 RVs. The TTVs of b have a half-amplitude of 52 minutes.</p>
+<h2 id="Example-:-a-planet-with-a-hidden-perturber">Example : a planet with a hidden perturber<a class="anchor-link" href="#Example-:-a-planet-with-a-hidden-perturber">¶</a></h2><p>A synthetic system (made with photodyn itself, so the true answer is known): planet b transits with P = 3.5 days; planet c does not transit, has a period of 5.310 days (close to the 3:2 resonance, outside b), a mass of 0.12 Jupiter masses and an orbit tilted by 9 degrees relative to b. There are 90 mid-times of b and 30 RVs. The TTVs of b have a half-amplitude of 52 minutes.</p>
 <ol>
 <li>Planet b: transiting, P = 3.5, its mid-time XML file. Planet c: non-transiting, unit Mjup, mass 0.003 to 3, cos i = 0.25, <em>Search P</em> ticked, no period.</li>
-<li>RV file, RV jitter 3 m/s, error floor 0.3 min.</li>
+<li>RV file, RV jitter 3 m/s, error floor 0.3 min, <em>Perturber search</em> : <em>Thorough</em>.</li>
 <li><strong>Check ln p</strong>, then <strong>Perturber search</strong>.</li>
 </ol>
-<p>Result: the periodogram gives S = 135.5 days, which yields 24 candidate periods. The candidate <strong>3:2, outside b, at P' = 5.31 days</strong> (true: 5.310) ranks first, far ahead of the others; the next candidates need eccentricities at the edge of the search range.</p>
-<p>A <em>Prefit + ML</em> fit with that period gives the TTV model shown above. <strong>But note:</strong> the masses and eccentricities of this example are not yet recovered correctly (planet b: 6.8 instead of 8.0 Earth masses; see the limitations below). The period and the resonance of the perturber are reliable; its mass is not yet.</p>
+<p>Result: the periodogram gives S = 135.5 days, which yields 24 candidate periods. The screening ranks 3:2 outside b (wide) first, but only just ahead of 5:4 and 4:3 outside b. The orientation search separates them clearly:</p>
+<table>
+<thead>
+<tr>
+<th>candidate</th>
+<th>prefit total</th>
+<th>mass of c</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><strong>3:2 outside b, P' = 5.310 d</strong></td>
+<td><strong>100.5</strong></td>
+<td>0.126 Mjup</td>
+</tr>
+<tr>
+<td>5:4 outside b, P' = 4.397 d</td>
+<td>361.9</td>
+<td>0.026 Mjup</td>
+</tr>
+<tr>
+<td>4:3 outside b, P' = 4.698 d</td>
+<td>373.4</td>
+<td>0.037 Mjup</td>
+</tr>
+</tbody>
+</table>
+<p>The maximum-likelihood fit of the winner gives P' = 5.3103 days, a mass of <strong>0.128 Jupiter masses</strong> (true: 0.12) and a mutual inclination of 8.5 degrees (true: 9.1). The orbit is tilted the opposite way from the true one (mirror solution): with b seen almost edge-on, the mid-times cannot tell the two apart. The mass of b, 6.3 Earth masses against the true 8.0, is weakly determined (its RV signal is only 2.6 m/s). Run time: about 2.5 hours on 8 cores (screening 46 min, orientation search 35 min per candidate, ML fit 2 min).</p>
+<p>With <em>Quick</em> the same period and resonance come out on top, but the ML fit from that result ends with a mass of 0.093 Jupiter masses and an eccentricity of b of 0.11 (true: 0.02).</p>
 </div>
 </div>
 </div>
@@ -8028,10 +8100,12 @@ a.anchor-link {
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h2 id="Limitations-of-this-version">Limitations of this version<a class="anchor-link" href="#Limitations-of-this-version">¶</a></h2><p>This is a development version (photodyn 2.0.dev):</p>
 <ul>
-<li><strong>The mass of a non-transiting perturber is not yet reliable.</strong> The TTVs turn out to depend strongly on the orientation of the orbit of the perturber (its inclination and node), which cannot be measured from transits. The search finds the right period and resonance, but the mass and the eccentricities can still be off. This is being worked on.</li>
+<li><strong>The orientation of the orbit of a non-transiting perturber is only partly determined.</strong> The <em>Thorough</em> search finds the mutual inclination, but not on which side the orbit is tilted (mirror solutions fit equally well). The mass found is reliable in the tested example; check it against RV estimates for real systems.</li>
+<li>The <em>Thorough</em> search assumes a mutual inclination of at most 15 degrees (compact systems are nearly flat). A perturber on a strongly tilted orbit would not be found correctly.</li>
 <li>The MCMC for uncertainties is available in photodyn itself (its own GUI or the command line), not yet in this window.</li>
 <li>The perturber search always uses the mid-times (it would be far too slow on light curves).</li>
-<li>Computations can be long: a perturber search takes from about ten minutes (8 cores) to an hour or more.</li>
+<li>Computations are long: a <em>Quick</em> perturber search takes about an hour on 8 cores, a <em>Thorough</em> one about 2.5 hours, and longer with more data, more planets or fewer cores.</li>
+<li><strong>Stop</strong> ends the perturber search itself, but its sub-computations (one per candidate) can keep running until they finish (a few minutes; check with the task manager or <code>top</code>).</li>
 </ul>
 <p>Always check whether a result is plausible: compare the masses with RV estimates, look at the O-C figure, and be careful with solutions with high eccentricities.</p>
 </div>
@@ -8058,7 +8132,7 @@ a.anchor-link {
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h2 id="For-the-Future">For the Future<a class="anchor-link" href="#For-the-Future">¶</a></h2><ul>
-<li>A reliable search for the mass and the orbit orientation of non-transiting perturbers.</li>
+<li>A faster <em>Thorough</em> search (fewer orientations where the data allow it).</li>
 <li>The MCMC from this window.</li>
 <li>Test on known systems, e.g. Kepler-88 (one transiting planet, one non-transiting perturber).</li>
 </ul>

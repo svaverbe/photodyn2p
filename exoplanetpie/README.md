@@ -35,7 +35,14 @@ plus non-transiting perturbers, with a known period or with a period to be found
   error is the mean of `|transit_midtime_min|` and `|transit_midtime_plus|`.
 - **Add non-transiting perturber**: a planet without transits; give a period guess, or tick *Search P* and
   run **Perturber search** (the TTV super-period of the transiting planet gives candidate periods near the
-  main resonances; each candidate is screened with a prefit, the best are refined).
+  main resonances; each candidate is screened with a prefit, the best are refined). The setting
+  *Perturber search* chooses how:
+  - *Thorough* (default, `--geometry-grid 3 --ml`): for the 3 best candidates a grid over the orientation of the
+    perturber's orbit (mutual inclination 0-15 deg x tilt direction), a full prefit with free orientation, and a
+    maximum-likelihood fit of the winner (`perturber_search/ml/`). Period, mass and orbit; ~2.5 h on 8 cores in
+    the synthetic test.
+  - *Quick* (`--refine 2`): a full prefit of the 2 best candidates with the orientation fixed at the configured
+    cos i. Period and resonance only (the mass can be far off); ~1 h on 8 cores.
 - **Check ln p** verifies that everything is read correctly (counts of mid-times and RVs in the log).
 - **Prefit + ML** runs the global search and the maximum-likelihood fit; results (summary, figures) appear
   under *Output files*.
