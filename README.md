@@ -12,6 +12,12 @@ Either planet may transit or not: a non-transiting planet is detected through th
 
 ![TTV figure in the GUI](docs/img/shot_results.png)
 
+> **In development (branch [`nplanet`](https://github.com/svaverbe/photodyn2p/tree/nplanet)):** a version for 2 to 8 planets, with a search for the
+> period of a non-transiting perturber and a module for ExoPlanetPie. See the
+> [state and plan](https://github.com/svaverbe/photodyn2p/blob/nplanet/DEVELOPMENT.md), the [ExoPlanetPie module](https://github.com/svaverbe/photodyn2p/tree/nplanet/exoplanetpie)
+> and its [help pages (PDF)](https://github.com/svaverbe/photodyn2p/blob/nplanet/exoplanetpie/help/ExoPlanetPie_help.pdf). This branch is not yet
+> a release; the version on `main` (two planets) is unchanged.
+
 ## Features
 
 - **Two modes**: `ttv` (mid-transit times + radial velocities; fast) and `photodyn` (light curves per segment,
