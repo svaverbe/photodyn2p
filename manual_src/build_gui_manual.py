@@ -1087,7 +1087,10 @@ S += [P("11. Troubleshooting", h1),
            "dialogs open in the directory of the configuration and use Qt's own dialog, which works under WSL also "
            "on /mnt drives. You can always type a path instead; relative paths are relative to the configuration."],
           ["Run from a relative path fails (file not found)", "Fixed in GUI version 1.1: configurations are "
-           "kept with absolute paths. With an older GUI, open the configuration with File → Open."]],
+           "kept with absolute paths. With an older GUI, open the configuration with File → Open."],
+          ["Extending an MCMC stops at once with ‘incompatible input dimensions’", "Resuming an existing "
+           "back-end (chain.h5) failed in versions up to 2.0.dev of 2 December 2026. Fixed since 3 December 2026: "
+           "the chain continues from its last position. With an older core, use a new back-end name."]],
          [5.0, 11.8], "<b>Table 12.</b> Common problems.")]
 
 # ============================================================================ 9
@@ -1101,7 +1104,17 @@ python photodyn2p.py config.json --list-params              # fit parameters and
 python photodyn2p.py config.json --nproc 8 --mcmc --steps 3000     # also run/extend the MCMC
 nohup python photodyn2p.py config.json --nproc 8 > run.log 2>&1 &  # in the background"""),
       P("Other options: --outdir, --mode, --no-search, --no-mcmc, --prefit-eval START.json (prefit objective at a "
-        "start file).")]
+        "start file)."),
+      P("<b>Extending an MCMC.</b> The chain is written step by step to the back-end " + m("chain.h5") + " in the "
+        "output directory. A next run with " + m("--mcmc") + " and the same output directory, walkers and "
+        "parameters continues it and adds " + m("--steps") + " steps, also after the run was stopped; the summary "
+        "then covers the whole chain. Before the MCMC the ML fit is repeated from the start file (short when the "
+        "start file is already the ML point). Delete " + m("chain.h5") + " (and " + m("chain.h5.names.json") + ") "
+        "to start a new chain. Repeat until the summary reports <i>converged = True</i> (chain longer than 50 × "
+        "tau_max after the burn-in)."),
+      P("The exoplanetpie window <i>Photodynamics (photodyn)</i> runs the same commands: its <b>MCMC</b> button "
+        "starts from the most recent fit, writes to " + m("output_ttv_mcmc/") + " or " + m("output_photodyn_mcmc/") +
+        " and continues an existing chain when <i>Continue the existing chain</i> is ticked.")]
 
 S += [P("References", h1)] + [P(r, ParagraphStyle("ref", parent=body, fontSize=8.8, leading=12, leftIndent=12,
                                                     firstLineIndent=-12, alignment=0)) for r in (

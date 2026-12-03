@@ -337,10 +337,31 @@ class PhotoDyn(QWidget):
         f.addRow("photodyn folder", self._browse_row(self.core, "Folder with photodyn2p.py", None, folder=True))
         left.addWidget(g)
 
+        g = QGroupBox("MCMC (uncertainties of the parameters and masses)")
+        f = QFormLayout(g)
+        self.mc_walkers = QSpinBox(); self.mc_walkers.setRange(0, 2000); self.mc_walkers.setValue(0)
+        self.mc_walkers.setSpecialValueText("auto (4 x number of parameters)")
+        f.addRow("Walkers", self.mc_walkers)
+        self.mc_steps = QSpinBox(); self.mc_steps.setRange(100, 200000); self.mc_steps.setSingleStep(500)
+        self.mc_steps.setValue(3000)
+        f.addRow("Steps (per run)", self.mc_steps)
+        self.mc_continue = QCheckBox("Continue the existing chain (if there is one)")
+        self.mc_continue.setChecked(True)
+        self.mc_continue.setToolTip("The chain is saved step by step in output_<mode>_mcmc/chain.h5. Checked: a new "
+                                    "MCMC run adds its steps to it (also after Stop). Unchecked: the old chain is "
+                                    "deleted and a new one starts from the fit.")
+        f.addRow(self.mc_continue)
+        lab = QLabel("Starts from the most recent fit of the chosen mode ('Prefit + ML', or the ML fit of the "
+                     "perturber search), or from the start file above if there is none.")
+        lab.setWordWrap(True)
+        f.addRow(lab)
+        left.addWidget(g)
+
         b = QHBoxLayout()
         self.buttons = []
         for text, slot in (("Write configuration", self.write_config), ("Check ln p", self.run_check),
-                           ("Prefit + ML", self.run_fit), ("Perturber search", self.run_search)):
+                           ("Prefit + ML", self.run_fit), ("Perturber search", self.run_search),
+                           ("MCMC", self.run_mcmc)):
             btn = QPushButton(text)
             btn.clicked.connect(slot)
             b.addWidget(btn)
@@ -532,7 +553,8 @@ class PhotoDyn(QWidget):
     def current_mode(self):
         return self.mode.currentData()
 
-    def write_config(self, quiet=False, mode=None):
+    def write_config(self, quiet=False, mode=None, start=None, mcmc=None):
+        """Write config.json; start / mcmc override the start file and add MCMC settings (MCMC run)."""
         mode = mode or self.current_mode()
         pls = self.planets()
         if not 2 <= len(pls) <= 8:
@@ -549,7 +571,7 @@ class PhotoDyn(QWidget):
                                                        rstar=[self.rstar.value(), self.rstar_s.value()]),
                       planets=pls, floor_min=self.floor.value(), rv_file=self.rv.text().strip() or None,
                       rv_jitter=self.rv_jit.value(), search=dict(maxiter=self.gens.value()), mode=mode,
-                      start_json=self.start.text().strip() or None,
+                      start_json=start or self.start.text().strip() or None, mcmc=mcmc,
                       ecc_max=self.prior["ecc_max"], b_max=self.prior["b_max"], imut_max=self.prior["imut_max"],
                       bounds=dict(self.prior["bounds"]))
         if mode == "photodyn":
@@ -681,6 +703,43 @@ class PhotoDyn(QWidget):
                      "--outdir", "perturber_search"], f"perturber search ({key}) for {tags[cand[0]]}")
         self.log.appendPlainText(f"perturber search: {label}\n{tip}\n")
 
+    def mcmc_start_file(self, mode):
+        """Start file of the MCMC: the most recent fit result of this mode (prefit + ML, or the ML fit of the
+        perturber search in mode ttv), else the start file entered above. Returns (path, description)."""
+        wd = self.workdir.text().strip()
+        cand = [(os.path.join(wd, f"output_{mode}", "start.json"), "the last 'Prefit + ML' / fit")]
+        if mode == "ttv":
+            cand.append((os.path.join(wd, "perturber_search", "ml", "start.json"), "the ML fit of the perturber search"))
+        cand = [(p, d) for p, d in cand if os.path.isfile(p)]
+        if cand:
+            return max(cand, key=lambda c: os.path.getmtime(c[0]))
+        st = self.start.text().strip()
+        if st and os.path.isfile(st):
+            return st, "the start file entered above"
+        return None, None
+
+    def run_mcmc(self):
+        mode = self.current_mode()
+        start, what = self.mcmc_start_file(mode)
+        if start is None:
+            QMessageBox.information(self, "Photodynamics", "MCMC: there is no fit result yet for this mode. Run "
+                                    "'Prefit + ML' (or the perturber search) first, or give a start file.")
+            return
+        mc = dict(enabled=True, steps=self.mc_steps.value(), nwalkers=self.mc_walkers.value())
+        cfg, core = self.write_config(quiet=True, mode=mode, start=start, mcmc=mc), self._core("photodyn2p.py")
+        if not (cfg and core):
+            return
+        outdir = f"output_{mode}_mcmc"
+        chain = os.path.join(self.workdir.text().strip(), outdir, "chain.h5")
+        if os.path.isfile(chain) and not self.mc_continue.isChecked():
+            for f in (chain, chain + ".names.json"):
+                if os.path.isfile(f):
+                    os.remove(f)
+            self.log.appendPlainText(f"old chain deleted: {chain}")
+        self.log.appendPlainText(f"MCMC from {what}: {start}")
+        self._start([core, cfg, "--mcmc", "--steps", str(self.mc_steps.value()), "--nproc", str(self.nproc.value()),
+                     "--outdir", outdir], f"MCMC ({mode})")
+
     def stop(self):
         """Stop the running computation with its sub-processes: SIGTERM first (photodyn closes its worker pools,
         the perturber search stops its photodyn runs), a hard kill after 15 s; on Windows the process tree."""
@@ -724,6 +783,8 @@ class PhotoDyn(QWidget):
                     dilution=self.dilution.currentText(), start=self.start.text(), rv=self.rv.text(),
                     rv_jitter=self.rv_jit.value(), floor=self.floor.value(), generations=self.gens.value(),
                     processes=self.nproc.value(), search_mode=self.search_mode.currentData(), prior=self.prior,
+                    mcmc=dict(walkers=self.mc_walkers.value(), steps=self.mc_steps.value(),
+                              cont=self.mc_continue.isChecked()),
                     workdir=self.workdir.text())
 
     def set_state(self, d):
@@ -750,6 +811,9 @@ class PhotoDyn(QWidget):
         self.search_mode.setCurrentIndex(max(0, i))
         self.prior = dict(json.loads(json.dumps(DEFAULT_PRIOR)), **(d.get("prior") or {}))
         self._prior_summary()
+        mc = d.get("mcmc") or {}
+        self.mc_walkers.setValue(mc.get("walkers", 0)); self.mc_steps.setValue(mc.get("steps", 3000))
+        self.mc_continue.setChecked(mc.get("cont", True))
         if d.get("workdir"):
             self.workdir.setText(d["workdir"])
 
@@ -816,7 +880,8 @@ class PhotoDyn(QWidget):
     def list_files(self):
         self.files.clear()
         wd = self.workdir.text().strip()
-        for sub in ("output_ttv", "output_photodyn", "output", "perturber_search", os.path.join("perturber_search", "ml")):
+        for sub in ("output_ttv", "output_photodyn", "output_ttv_mcmc", "output_photodyn_mcmc", "output",
+                    "perturber_search", os.path.join("perturber_search", "ml")):
             d = os.path.join(wd, sub)
             if os.path.isdir(d):
                 for f in sorted(os.listdir(d)):

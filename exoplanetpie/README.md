@@ -56,13 +56,16 @@ plus non-transiting perturbers, with a known period or with a period to be found
 - **Check ln p** verifies that everything is read correctly (counts of mid-times and RVs in the log).
 - **Prefit + ML** runs the global search and the maximum-likelihood fit; results (summary, figures) appear
   under *Output files*.
+- **MCMC** samples the posterior (emcee) from the most recent fit of the chosen mode (`output_<mode>/start.json`
+  or `perturber_search/ml/start.json`, else the start file) into `output_<mode>_mcmc/` (summary with medians and
+  1-sigma limits, `corner.png`, `chain.h5`). Walkers (auto = 4 x parameters) and steps per run are set on the
+  window; with *Continue the existing chain* a next run (also after Stop) adds its steps to `chain.h5`.
 - The configuration is written to the work folder (default `<ttvfitterFolder>/photodyn`) and can also be run
   from the command line or opened in the photodyn GUI.
 
 ## Status
 
-Mode `ttv` (mid-times + RVs). The photodynamical mode (light curves) and the MCMC are available in the core but
-not yet on this window. Tested offscreen: configuration from exoplanetpie files gives the same ln p as the
+Modes `ttv` (mid-times + RVs) and `photodyn` (light curves), perturber search and MCMC on this window. Tested offscreen: configuration from exoplanetpie files gives the same ln p as the
 original synthetic configuration (407.33); a check run from the window; the menu item in a mock main window.
 Not yet tested inside the full exoplanetpie application.
 

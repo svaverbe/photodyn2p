@@ -7916,7 +7916,7 @@ a.anchor-link {
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=92445f10">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=019098d3">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7981,6 +7981,7 @@ a.anchor-link {
 <li><strong>Check ln p</strong> : a quick check (seconds) that everything is read correctly. Look in the log: the number of mid-times per planet ("mid-times b: 90 (90 in the likelihood)") and of the RVs.</li>
 <li><strong>Prefit + ML</strong> : the fit itself. First a global search over all orbital configurations (the <em>prefit</em>), then a maximum-likelihood fit. This can take from minutes to hours.</li>
 <li><strong>Perturber search</strong> : searches the period of a non-transiting planet with <em>Search P</em>, <em>Thorough</em> or <em>Quick</em> as chosen under <em>Data and run settings</em> (next section).</li>
+<li><strong>MCMC</strong> : the uncertainties of the result (see <em>MCMC</em> below).</li>
 <li><strong>Stop</strong> : stops the running computation, including all its sub-computations (the perturber search runs many fits at the same time; they are all stopped). This can take a few seconds. Closing the window during a computation asks whether to stop it.</li>
 </ul>
 <p>The log shows the progress. When the computation is finished, the result files appear under <em>Output files</em>: click a figure to see it, or a text file to read it in the log.</p>
@@ -8056,6 +8057,36 @@ a.anchor-link {
 </div>
 </div>
 </div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=38740f4d">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<h2 id="MCMC-:-the-uncertainties">MCMC : the uncertainties<a class="anchor-link" href="#MCMC-:-the-uncertainties">¶</a></h2><p>The fit gives the best values; the <strong>MCMC</strong> (Markov chain Monte Carlo, emcee [4]) gives their uncertainties: it samples all parameter sets that fit the data, and reports per parameter the median with the 16 % and 84 % limits (1 sigma), also for the masses in Earth or Jupiter masses.</p>
+<p>How to run it:</p>
+<ol>
+<li>First make a fit: <strong>Prefit + ML</strong>, or the <em>Thorough</em> <strong>Perturber search</strong> (its maximum-likelihood fit). The MCMC starts from the most recent of these for the chosen <em>Fit</em> mode; if there is none, from the <em>Start file</em>.</li>
+<li>Set under <em>MCMC</em>:<ul>
+<li><strong>Walkers</strong> : the number of chains that run together; <em>auto</em> = 4 x the number of fit parameters (recommended).</li>
+<li><strong>Steps (per run)</strong> : the number of steps of this run (default 3000).</li>
+<li><strong>Continue the existing chain</strong> : the chain is saved step by step, so a next MCMC run adds its steps to it; this also works after <strong>Stop</strong>. Untick it to throw the old chain away and start a new one (e.g. after a new fit).</li>
+</ul>
+</li>
+<li>Press <strong>MCMC</strong>. The log shows the progress ("MCMC step 150/3000 ... min to go").</li>
+</ol>
+<p>Results are in <code>output_ttv_mcmc/</code> (or <code>output_photodyn_mcmc/</code>):</p>
+<ul>
+<li><code>summary.txt</code> : the best fit and, under <em>Posterior</em>, the median and the 1-sigma limits of every parameter and of the masses; the line <em>MCMC:</em> gives the acceptance, the autocorrelation time tau_max and whether the chain has converged.</li>
+<li><code>corner.png</code> : the correlations between the most important parameters.</li>
+<li><code>chain.h5</code> : the chain itself (used to continue it).</li>
+</ul>
+<p><strong>Has it converged?</strong> The chain is called converged when it is longer than 50 x tau_max after the burn-in. If <em>converged = False</em> (the log warns "probably not converged; extend the chain"), press <strong>MCMC</strong> again with <em>Continue</em> ticked until it is. Until then the uncertainties are only indicative.</p>
+<p>Run time: example below (17 parameters, 68 walkers) about 0.2 s per step on 8 cores, so 3000 steps take about 10 minutes; a light-curve fit is much slower per step.</p>
+</div>
+</div>
+</div>
+</div>
 <div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=614396b7">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
@@ -8066,10 +8097,11 @@ a.anchor-link {
 <ul>
 <li><code>summary.txt</code> : the result in words: per planet the mass, the periods (osculating and mean), the eccentricity, the TTV amplitude and the fit of the mid-times; per pair of neighbouring planets the period ratio and the mutual inclination.</li>
 <li><code>results.json</code> : all numbers of the result.</li>
-<li><code>start.json</code> : the best parameters, usable as a start for a next run (also in photodyn itself, e.g. for an MCMC).</li>
+<li><code>start.json</code> : the best parameters, usable as a start for a next run (the <strong>MCMC</strong> button starts from it).</li>
 <li><code>ttv_oc.png</code> : the O-C of the transiting planets with the model.</li>
 <li><code>rv.png</code> : the RVs with the model (if there are RVs).</li>
 <li><code>photometry.png</code> : (light-curve fit) the light curve of every segment with the model.</li>
+<li><code>output_ttv_mcmc/</code> or <code>output_photodyn_mcmc/</code> : the MCMC (see <em>MCMC</em>).</li>
 <li><code>perturber_search/</code> : the ranking (<code>perturber_search.md</code>), the O-C periodogram (<code>oc_periodogram.png</code>) and the start file of the best candidate (<code>best_start.json</code>).</li>
 </ul>
 <img alt="No description has been provided for this image" src="./help_figures/PhotoDyn_fit.png"/>
@@ -8163,7 +8195,7 @@ a.anchor-link {
 <ul>
 <li><strong>The orientation of the orbit of a non-transiting perturber is only partly determined.</strong> The <em>Thorough</em> search finds the mutual inclination, but not on which side the orbit is tilted (mirror solutions fit equally well). The mass found is reliable in the tested example; check it against RV estimates for real systems.</li>
 <li>The <em>Thorough</em> search assumes by default a mutual inclination of at most 15 degrees (compact systems are nearly flat). For a perturber that may be more strongly tilted, raise the limit under <em>Prior ranges</em> (longer run time).</li>
-<li>The MCMC for uncertainties is available in photodyn itself (its own GUI or the command line), not yet in this window.</li>
+<li>The MCMC gives reliable uncertainties only when its chain has converged; the mirror solutions of a non-transiting perturber (see above) are not both visited.</li>
 <li>The perturber search always uses the mid-times (it would be far too slow on light curves).</li>
 <li>Computations are long: a <em>Quick</em> perturber search takes about an hour on 8 cores, a <em>Thorough</em> one about 2.5 hours, and longer with more data, more planets or fewer cores.</li>
 </ul>
@@ -8181,6 +8213,7 @@ a.anchor-link {
 <h2 id="References">References<a class="anchor-link" href="#References">¶</a></h2><p>[1] Deck K. M., Agol E., Holman M. J., Nesvorny D., 2014, ApJ 787, 132 : TTVFast</p>
 <p>[2] Lithwick Y., Xie J., Wu Y., 2012, ApJ 761, 122 : TTVs near mean-motion resonances, super-period</p>
 <p>[3] photodyn : <a href="https://github.com/svaverbe/photodyn2p">https://github.com/svaverbe/photodyn2p</a> (DOI 10.5281/zenodo.23921757); user manual photodyn2p_manual.pdf</p>
+<p>[4] Foreman-Mackey D., Hogg D. W., Lang D., Goodman J., 2013, PASP 125, 306 : emcee, the MCMC hammer</p>
 </div>
 </div>
 </div>
@@ -8193,7 +8226,6 @@ a.anchor-link {
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h2 id="For-the-Future">For the Future<a class="anchor-link" href="#For-the-Future">¶</a></h2><ul>
 <li>A faster <em>Thorough</em> search (fewer orientations where the data allow it).</li>
-<li>The MCMC from this window.</li>
 <li>Test on known systems, e.g. Kepler-88 (one transiting planet, one non-transiting perturber).</li>
 </ul>
 </div>

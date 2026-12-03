@@ -1745,7 +1745,7 @@ def run_mcmc(prob, x_ml, out, nproc):
                     raise SystemExit(f"{bpath} belongs to another configuration (walkers/parameters); "
                                      "choose another back-end name")
                 print(f"  resuming {bpath} after {backend.iteration} steps")
-                initial = None
+                initial = backend.get_last_sample()     # emcee does not accept None as the start
             else:
                 backend.reset(nw, prob.ndim)
                 json.dump(prob.names, open(npath, "w"))

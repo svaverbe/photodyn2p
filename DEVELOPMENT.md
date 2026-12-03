@@ -253,6 +253,45 @@ configuration gives no period for c.
   3. Kepler-88 (b transiting, c non-transiting; Nesvorny et al. 2013) with the mid-times from exoplanetpie.
 - Later: MCMC on the window; test of the window inside the full exoplanetpie on Windows (Stop via taskkill).
 
+**Long runs, 2026-12-03.**
+- Run 1 done: example_3p_2tr1nt, prefit (250 generations) + ML with restarts, 8 processes, 12 min
+  (`config_recheck_20261203.json`, output in `output_recheck_20261203/`). Best prefit total 107.6 (next distinct
+  solutions 114.0, 116.5, then > 1190); ML ln p = 520.79 (prefit solution 494.11). m_b 11.92 M_E (12.0),
+  m_c 25.11 M_E (25.0), m_d 0.3466 M_J (0.350), P_d 20.7007 d (20.700), i_mut(c-d) 6.4 deg. The changed prefit
+  geometry default (mutual, bounded) and the ML restarts still find the true solution.
+- Run 2 done: Thorough search with i_mut <= 30 deg on example_2p_hidden from scratch
+  (`config_imut30_20261203.json`, `--geometry-grid 3 --ml --nproc 8`, output `perturber_search_imut30_20261203/`;
+  `--grid-imut` 10 values 1.5-28.5 deg x 8 psi = 80 grid points x 2 seeds per candidate). 14:10-18:22, 4 h 12 min
+  (i_mut <= 15: ~2.5 h). Screening unchanged (45 min; 3:2 outer wide 323.2, 5:4 outer wide 366.6, 4:3 outer wide
+  394.7: it uses the configured geometry). Grids 3946 / 3914 / 3649 s (15 deg: 1481 / 1790 / 2118 s).
+
+  | candidate | best grid point | full prefit | P' | m | i_mut |
+  |---|---|---|---|---|---|
+  | 3:2 outer wide (true) | 107.7 (7.5, -180) | **100.5** | 5.3103 d | 0.125 M_J | 8.6 deg |
+  | 5:4 outer wide | 372.2 (13.5, 0) | 372.2 | 4.3932 d | 0.021 M_J | 13.5 deg |
+  | 4:3 outer wide | 374.0 (28.5, 0) | 374.0 | 4.7015 d | 0.038 M_J | 28.5 deg (bound) |
+
+  The true candidate gives exactly the 15-deg result (the grid points above 15 deg are all worse, 260-3500);
+  the wrong candidates drift to large i_mut but stay far behind. ML: ln p = 423.85 (15 deg: 423.98),
+  m_c 0.1265 M_J, P_c 5.31035 d, i_mut 8.50 deg (mirror mode). Conclusion: a 30-deg limit is safe, at ~1.7 x the
+  run time (the grids double).
+
+**MCMC on the window (2026-12-03).**
+- PhotoDyn.py: group *MCMC* (walkers, auto = 4 x ndim; steps per run; *Continue the existing chain*), button
+  *MCMC*. Start = the newest of `output_<mode>/start.json` and (mode ttv) `perturber_search/ml/start.json`, else
+  the start file; the configuration is written with that start file (its t_start) and `mcmc` settings; run
+  `photodyn2p.py config.json --mcmc --steps N --nproc P --outdir output_<mode>_mcmc`. Unticked *Continue*
+  deletes `chain.h5`. MCMC settings saved with the window state; the output folders are listed.
+- Fix in the core: resuming an existing `chain.h5` failed (`initial = None` -> emcee "incompatible input
+  dimensions"); now `backend.get_last_sample()`. Resuming had never worked before.
+- Tests (offscreen window, example_2p_hidden from the run-2 ML start, 68 walkers, 8 processes): 200 steps in
+  56 s incl. ML (m_c 0.1281 +0.0055 -0.0057 M_J); continue +200 -> 400 steps; Stop after 40 s -> 569 steps kept;
+  continue +100 -> 669 (m_c 0.1281 +0.0071 -0.0062); *Continue* unticked -> old chain deleted, new chain of 100.
+- Regression unchanged: 325.60, -7048.98, 486.40, 407.33 (with P_c set; the example's config.json has the
+  placeholder P_c = 1.0 and gives -inf), -80467.84.
+- Help page: section *MCMC : the uncertainties*, reference emcee; README.
+- Next: Kepler-88 with mid-times of b from exoplanetpie (made by the user).
+
 ## Open problem and options (step 2b)
 
 The prefit must search the perturber geometry without making the search space unmanageable. Options:
