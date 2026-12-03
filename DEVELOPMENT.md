@@ -292,6 +292,14 @@ configuration gives no period for c.
 - Help page: section *MCMC : the uncertainties*, reference emcee; README.
 - Next: Kepler-88 with mid-times of b from exoplanetpie (made by the user).
 
+**State at the end of 2026-12-03 (resume here).** Nothing is running. Done today: runs 1 and 2 of the plan
+(both pass), MCMC on the window, the resume fix of the core, manuals, help PDF (85 pages) and a new screenshot of
+the window (commits 546a644, 49a9aca). Next: the user runs Kepler-88 (b transiting, c non-transiting; Nesvorny
+et al. 2013) in the exoplanetpie window on 2026-12-04, with the mid-times of b fitted in exoplanetpie from the
+Kepler light curves; then check the result against the published solution (m_c ~0.67 M_J, P_c ~22.3 d) and, if
+useful, an own test run (perturber search, MCMC). Later: test of the window inside exoplanetpie on Windows (Stop
+via taskkill). The run outputs of 2026-12-03 are in examples_nplanet/ (not committed).
+
 ## Open problem and options (step 2b)
 
 The prefit must search the perturber geometry without making the search space unmanageable. Options:
