@@ -5,14 +5,16 @@ in a process of their own. With a Python installation that process is `python sc
 program (a PyInstaller .exe of exoplanetpie, for users without Python) there is no python.exe: the program
 starts itself with `--photodyn-script script.py ...`, and dispatch() then runs the script inside the program.
 
-In the frozen program, call at the very start of the entry script, before anything else:
+In the frozen program, put these lines at the very top of the entry script (ExoPlanetPie.py), before the other
+imports, so that a photodyn process or one of its worker processes does not first load the whole program:
 
-    if __name__ == "__main__":
+    import sys                                                            # photodyn: early dispatch
+    if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] in ("--photodyn-script",
+                                                                         "--multiprocessing-fork"):
         import multiprocessing
-        multiprocessing.freeze_support()          # the worker processes of the photodyn pools (spawn)
+        multiprocessing.freeze_support()      # a worker process of a photodyn pool: runs it and exits
         import photodyn_launch
-        photodyn_launch.dispatch()                # returns at once unless started with --photodyn-script
-        ...                                       # the normal start of exoplanetpie
+        photodyn_launch.dispatch()            # a photodyn script: runs it and exits
 
 The same file lives in the photodyn folder (used by perturber_search.py) and in the exoplanetpie folder
 (used by the window, PhotoDyn.py).
@@ -44,10 +46,31 @@ def command_list(script, args):
 
 
 def environment(extra=None):
-    """Environment for a photodyn process: output not buffered (the window shows it live), plus `extra`."""
-    env = dict(os.environ, PYTHONUNBUFFERED="1")
+    """Environment for a photodyn process: output not buffered (the window shows it live), no splash screen of
+    a frozen program, plus `extra`."""
+    env = dict(os.environ, PYTHONUNBUFFERED="1", PYINSTALLER_SUPPRESS_SPLASH_SCREEN="1")
     env.update({k: str(v) for k, v in (extra or {}).items()})
     return env
+
+
+def _ensure_streams():
+    """A windowed frozen program (no console) may start with sys.stdout/stderr = None even when the window reads
+    its output through a pipe: attach them to the inherited handles, else to os.devnull."""
+    for attr, std in (("stdout", -11), ("stderr", -12)):
+        if getattr(sys, attr) is not None:
+            continue
+        stream = None
+        if sys.platform == "win32":
+            try:
+                import ctypes
+                import msvcrt
+                h = ctypes.windll.kernel32.GetStdHandle(std)
+                if h not in (None, 0, -1):
+                    stream = open(msvcrt.open_osfhandle(h, os.O_WRONLY), "w", buffering=1, encoding="utf-8",
+                                  errors="replace")
+            except OSError:
+                stream = None
+        setattr(sys, attr, stream or open(os.devnull, "w"))
 
 
 def dispatch(argv=None):
@@ -61,6 +84,8 @@ def dispatch(argv=None):
     if folder not in sys.path:
         sys.path.insert(0, folder)          # the photodyn folder: its modules, also for the worker processes
     sys.argv = [path, *argv[3:]]
+    os.environ.setdefault("PYINSTALLER_SUPPRESS_SPLASH_SCREEN", "1")     # also for its own sub-processes
+    _ensure_streams()
     try:
         sys.stdout.reconfigure(line_buffering=True)
         sys.stderr.reconfigure(line_buffering=True)

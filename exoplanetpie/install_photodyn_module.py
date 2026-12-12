@@ -7,9 +7,10 @@ install_photodyn_module.py - add the PhotoDyn module to an exoplanetpie installa
 1. copies PhotoDyn.py, photodyn_adapters.py, photodyn_cloud.py and photodyn_launch.py (from the folder of this
    script) into the exoplanetpie folder;
 2. adds to ExoPlanetPie.py: the import, a menu item "Photodynamics (photodyn)" in the DashBoard menu and the
-   function PhotoDyn_Open (same pattern as TTV_Open), and at the start of `if __name__ == "__main__":` the two
-   calls that a frozen program (PyInstaller .exe) needs to run the photodyn scripts and their worker processes
-   (multiprocessing.freeze_support() and photodyn_launch.dispatch(); harmless otherwise). A backup
+   function PhotoDyn_Open (same pattern as TTV_Open), and at the top of the file (and at the start of
+   `if __name__ == "__main__":`) the calls that a frozen program (PyInstaller .exe) needs to run the photodyn
+   scripts and their worker processes without loading the whole program (multiprocessing.freeze_support() and
+   photodyn_launch.dispatch(); they do nothing in a normal start). A backup
    ExoPlanetPie.py.before_photodyn is written first.
 3. adds to DashBoard.py three lines that show "STEP 5 : Photodynamical Modelling" with a button Photodynamics
    and a '?' help button on the DashBoard (after STEP 4); backup DashBoard.py.before_photodyn. ui_DashBoard.py is
@@ -157,6 +158,17 @@ def main():
     nl = "\r\n" if "\r\n" in s else "\n"
     lines = s.split(nl)
     changed = False
+
+    if not any("photodyn: early dispatch" in l for l in lines):
+        lines[0:0] = ["import sys                                                            # photodyn: early dispatch",
+                      'if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] in ("--photodyn-script",',
+                      '                                                                     "--multiprocessing-fork"):',
+                      "    import multiprocessing",
+                      "    multiprocessing.freeze_support()      # a worker process of a photodyn pool (frozen .exe)",
+                      "    import photodyn_launch",
+                      "    photodyn_launch.dispatch()            # a photodyn script started by the frozen .exe",
+                      ""]
+        changed = True
 
     if not any("photodyn_launch.dispatch()" in l for l in lines):
         k = next((k for k, l in enumerate(lines) if l.strip() in ('if __name__ == "__main__":',

@@ -815,6 +815,7 @@ class PhotoDyn(QWidget):
         env = QProcessEnvironment.systemEnvironment()
         env.insert("PHOTODYN_STOP_FILE", self.stop_file)
         env.insert("PYTHONUNBUFFERED", "1")
+        env.insert("PYINSTALLER_SUPPRESS_SPLASH_SCREEN", "1")       # no splash screen for a frozen program's runs
         self.proc.setProcessEnvironment(env)
         self.proc.setWorkingDirectory(self._wd())
         self.proc.setProcessChannelMode(QProcess.MergedChannels)

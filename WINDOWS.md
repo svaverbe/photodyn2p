@@ -28,14 +28,21 @@ Then install the module as before: `python install_photodyn_module.py C:\path\to
 
 ## Building the frozen exoplanetpie (.exe)
 
-1. `install_photodyn_module.py` adds, at the start of `if __name__ == "__main__":` in ExoPlanetPie.py:
+A ready test build: `exoplanetpie/windows_build/` (spec file, `build_exe.bat`, test list in its README).
 
-        import multiprocessing
-        multiprocessing.freeze_support()      # photodyn worker processes in a frozen .exe
-        import photodyn_launch
-        photodyn_launch.dispatch()            # runs a photodyn script when started with --photodyn-script
+1. `install_photodyn_module.py` adds at the top of ExoPlanetPie.py (before the other imports, so that a photodyn
+   process or worker does not load the whole program):
 
-   These lines do nothing in a normal Python start.
+        import sys                                                            # photodyn: early dispatch
+        if __name__ == "__main__" and len(sys.argv) > 1 and sys.argv[1] in ("--photodyn-script",
+                                                                             "--multiprocessing-fork"):
+            import multiprocessing
+            multiprocessing.freeze_support()
+            import photodyn_launch
+            photodyn_launch.dispatch()
+
+   These lines do nothing in a normal start. The photodyn runs get PYINSTALLER_SUPPRESS_SPLASH_SCREEN=1, so the
+   splash screen of the program appears only once.
 
 2. Copy the photodyn scripts into a folder `photodyn` next to the .exe (the window uses it when no other photodyn
    folder is set): `photodyn2p.py`, `perturber_search.py`, `photodyn_dynamics.py`, `chain_diagnostics.py`,
