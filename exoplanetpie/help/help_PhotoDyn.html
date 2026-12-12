@@ -7861,6 +7861,7 @@ a.anchor-link {
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h2 id="Step-1-:-The-star">Step 1 : The star<a class="anchor-link" href="#Step-1-:-The-star">¶</a></h2><p>Enter the mass M* (in solar masses) and the radius R* (in solar radii), each with its uncertainty (sigma). They are used as priors: the TTVs measure the masses of the planets relative to the star, so the uncertainty on M* goes into the planet masses.</p>
+<p><strong>From NASA Exoplanet Archive...</strong> looks up the mass and radius of the host star in the NASA Exoplanet Archive (Planetary Systems table), by the name in <em>System name</em>, and lists every publication that gives them; the default parameter set of the archive is marked with *. Double-click a line (or choose it and press OK) to fill in M*, R* and their sigmas (sigma = mean of the upper and lower error). Some systems are listed under another name: Kepler-88, for instance, is <em>KOI-142</em> in the archive. If the name you type is not a host name, the module finds the host through the planet names (Kepler-88 d belongs to KOI-142), so <em>Kepler-88</em> works. Published errors are often statistical only; model-dependent systematics are about 4 % in radius and 5 % in mass [5], so consider a wider sigma. This needs an internet connection.</p>
 <img alt="No description has been provided for this image" src="./help_figures/PhotoDyn_window.png"/>
 <p><strong>Window settings</strong> : <em>Save settings...</em> writes everything on this window (star, planets, files, run settings, prior ranges) to a file; <em>Load settings...</em> reads it back in a later session. The settings are also saved automatically as <code>photodyn_window.json</code> in the work folder each time the configuration is written and when the window is closed, so <em>Load settings...</em> in the work folder of a system restores its last state.</p>
 </div>
@@ -7905,8 +7906,9 @@ a.anchor-link {
 <li><strong>RV file</strong> : the radial velocities (optional).</li>
 <li><strong>RV jitter in the search</strong> : extra noise on the RVs during the search [m/s]; 3 to 10 m/s is typical.</li>
 <li><strong>Mid-time error floor</strong> : added (in quadrature) to every mid-time uncertainty [minutes]. Ground-based uncertainties are often too optimistic; 1 to 2 minutes is a safe value.</li>
-<li><strong>Prefit generations</strong> : the length of the global search (200 is a good start; more for many planets).</li>
+<li><strong>Prefit generations</strong> : the number of generations of the global search (the <em>prefit</em>, see <em>How the fit works</em>); 200 is a good start, more for many planets.</li>
 <li><strong>Processes</strong> : the number of processor cores to use.</li>
+<li><strong>ML iterations per step, restarts</strong> : the maximum number of iterations of each step of the maximum-likelihood fit (default 400) and the maximum number of restarts (default 3); see <em>How the fit works</em>. Light-curve fits with many parameters may need 1000-2000 iterations.</li>
 <li><strong>Perturber search</strong> : <em>Thorough</em> (recommended) or <em>Quick</em>; only used by the button <em>Perturber search</em>. See <em>The perturber search</em> below for the difference.</li>
 <li><strong>Prior ranges</strong> : the allowed range of every fit parameter, and the maximum mutual inclination of non-transiting planets. <em>Edit...</em> opens a window (next section); the line shows what was changed.</li>
 <li><strong>Work folder</strong> : where the configuration and the results are written (default <code>&lt;TTVFitterFolder&gt;/photodyn</code>).</li>
@@ -7916,7 +7918,7 @@ a.anchor-link {
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=019098d3">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=1a81ef50">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7953,19 +7955,21 @@ a.anchor-link {
 <h2 id="Fitting-the-light-curves-(photodynamical-mode)">Fitting the light curves (photodynamical mode)<a class="anchor-link" href="#Fitting-the-light-curves-(photodynamical-mode)">¶</a></h2><p>Choose <strong>Fit : Light curves: photodynamical</strong> in the box <em>What to fit</em>.</p>
 <img alt="No description has been provided for this image" src="./help_figures/PhotoDyn_photodyn_mode.png"/>
 <ul>
-<li><strong>Add downloaded light curves...</strong> : choose the light curves downloaded in STEP 1 (one file per sector, in <code>&lt;rawFilesFolder&gt;/&lt;star&gt;_download_data/</code>). Each sector becomes a <em>segment</em> with its own noise model. Choose one file per sector.</li>
+<li><strong>Add downloaded light curves...</strong> : choose the light curves downloaded in STEP 1 (in <code>&lt;rawFilesFolder&gt;/&lt;star&gt;_download_data/</code>). Each TESS sector or Kepler quarter becomes a <em>segment</em> with its own noise model. Several files of one quarter are combined (Kepler short cadence comes per month), but files that overlap in time (the same data at two cadences, e.g. Kepler 60 s and 1800 s) are refused: choose the shortest cadence.</li>
 <li><strong>Gaussian process</strong> : models the stellar variability (spots) in each segment together with the transits, so the light curves do not need to be flattened first. Switch it off only for a quiet star.</li>
 <li><strong>Rotation period range</strong> : the range in which the rotation period of the star is searched (for the Gaussian process).</li>
 <li><strong>Dilution</strong> : <em>fixed</em> if no other star contributes light; <em>free</em> if the transits may be diluted by a nearby star (then give Rp/R* a good start value).</li>
+<li><strong>Window around transits [h]</strong> : only the points within this many hours of a measured mid-time are fitted (0 = the whole light curve). 2 to 3 transit durations on each side is enough and saves much time with short-cadence data.</li>
 <li><strong>Start file</strong> : the result of an earlier fit, used as starting point (the global search is then skipped).</li>
+<li><strong>Seed a new global search with it</strong> : with this ticked, the start file does not replace the global search but is added to its population, so the search starts with at least that solution and looks for better ones. Use it when you add data that may change the answer (e.g. RVs or another planet) to a solution that you already have; the start time <em>t_start</em> is still taken from the start file.</li>
 </ul>
 <p><strong>Recommended way of working:</strong></p>
 <ol>
 <li>First fit the <strong>mid-transit times</strong> (mode <em>Mid-transit times</em>, <strong>Prefit + ML</strong>): fast, with the global search over all orbital configurations.</li>
 <li>Switch to <strong>Light curves</strong>, click <strong>Use the last mid-time fit</strong> (this fills in the start file), and run <strong>Prefit + ML</strong> again: the light-curve fit starts from that solution.</li>
 </ol>
-<p>A light-curve fit is much slower than a mid-time fit: every evaluation computes all transits and the Gaussian processes of all sectors. Mid-times from TESS are left out automatically in this mode (those transits are in the light curves); mid-times from other telescopes are still used.</p>
-<p>The results of the two modes are kept apart: <code>output_ttv/</code> and <code>output_photodyn/</code>. The light-curve fit also makes <code>photometry.png</code>: the light curve of every segment with the model.</p>
+<p>A light-curve fit is much slower than a mid-time fit: every evaluation computes all transits and the Gaussian processes of all sectors. Mid-times measured on the same mission as the light curves (Kepler, K2 or TESS) are left out automatically in this mode (those transits are in the light curves); mid-times from other telescopes are still used. The next sections explain the fit and the light-curve model in detail.</p>
+<p>The results of the two modes are kept apart: <code>output_ttv/</code> and <code>output_photodyn/</code>. The light-curve fit also makes <code>photometry.png</code> (all transits folded, with the model) and <code>photometry.pdf</code> (every transit separately); see <em>How the light-curve fit works</em>.</p>
 </div>
 </div>
 </div>
@@ -7979,12 +7983,236 @@ a.anchor-link {
 <h2 id="Step-4-:-Run">Step 4 : Run<a class="anchor-link" href="#Step-4-:-Run">¶</a></h2><ul>
 <li><strong>Write configuration</strong> : writes <code>config.json</code> and the mid-time files for photodyn in the work folder.</li>
 <li><strong>Check ln p</strong> : a quick check (seconds) that everything is read correctly. Look in the log: the number of mid-times per planet ("mid-times b: 90 (90 in the likelihood)") and of the RVs.</li>
-<li><strong>Prefit + ML</strong> : the fit itself. First a global search over all orbital configurations (the <em>prefit</em>), then a maximum-likelihood fit. This can take from minutes to hours.</li>
+<li><strong>Prefit + ML</strong> : the fit itself. First a global search over all orbital configurations (the <em>prefit</em>), then a maximum-likelihood fit (<em>ML</em>). This can take from minutes to hours. The next section explains both stages.</li>
 <li><strong>Perturber search</strong> : searches the period of a non-transiting planet with <em>Search P</em>, <em>Thorough</em> or <em>Quick</em> as chosen under <em>Data and run settings</em> (next section).</li>
 <li><strong>MCMC</strong> : the uncertainties of the result (see <em>MCMC</em> below).</li>
 <li><strong>Stop</strong> : stops the running computation, including all its sub-computations (the perturber search runs many fits at the same time; they are all stopped). This can take a few seconds. Closing the window during a computation asks whether to stop it.</li>
 </ul>
 <p>The log shows the progress. When the computation is finished, the result files appear under <em>Output files</em>: click a figure to see it, or a text file to read it in the log.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=9c2a0b50">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<h2 id="How-the-fit-works">How the fit works<a class="anchor-link" href="#How-the-fit-works">¶</a></h2><p>This section explains what the module computes, so that the log and the result files can be read without other documentation. A fit has two stages, the <strong>prefit</strong> (a global search) and the <strong>ML fit</strong> (maximum likelihood), both started with <em>Prefit + ML</em>. The <strong>MCMC</strong> is a third stage that gives the uncertainties (section <em>MCMC</em>). The light-curve fit adds a model of the photometry (next section); the perturber search runs many prefits (section <em>The perturber search</em>).</p>
+<h3 id="The-model">The model<a class="anchor-link" href="#The-model">¶</a></h3><p>For every trial set of parameters, the orbits of all planets around the star are integrated with TTVFast [1], an N-body integrator with a fixed time step. The step is 1/32 of the shortest period: 0.34 d for Kepler-88 (b: 10.95 d). The integration runs from the start time <em>t_start</em>, just before the first data point, to the end of the data, and gives:</p>
+<ul>
+<li>the time of every transit (conjunction) of every transiting planet, and its impact parameter at that transit;</li>
+<li>the velocity of the star (for RVs);</li>
+<li>in photodynamical mode, everything needed to compute the light curve of every transit.</li>
+</ul>
+<p>Positions and velocities are Jacobi coordinates: each planet orbits the combined mass of the star and the planets inside it.</p>
+<p>The <strong>fit parameters</strong> are, per planet:</p>
+<table>
+<thead>
+<tr>
+<th>parameter</th>
+<th>meaning</th>
+<th>allowed range (default)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>log_q</code></td>
+<td>log10 of the mass ratio q = m_planet / M*; the mass is q x M*</td>
+<td>from <em>Mass min</em> to <em>Mass max</em> of the table</td>
+</tr>
+<tr>
+<td><code>P</code></td>
+<td>the <strong>osculating</strong> period at <em>t_start</em> (see below)</td>
+<td>P of the table +- 0.3 % (wider for a searched period)</td>
+</tr>
+<tr>
+<td><code>phi</code></td>
+<td>the phase: the first conjunction after <em>t_start</em> is at <em>t_start</em> + phi x P</td>
+<td>0 to 1 (a full period)</td>
+</tr>
+<tr>
+<td><code>ecosw</code>, <code>esinw</code></td>
+<td>e cos(omega) and e sin(omega): eccentricity e and argument of periastron omega</td>
+<td>-e_max to e_max, with e &lt; e_max</td>
+</tr>
+<tr>
+<td><code>b</code> (transiting)</td>
+<td>impact parameter at the reference time</td>
+<td>0 to b_max (first planet), -b_max to b_max (others)</td>
+</tr>
+<tr>
+<td><code>cosi</code> (non-transiting)</td>
+<td>cosine of the orbital inclination</td>
+<td>-1 to 1, with no transit allowed</td>
+</tr>
+<tr>
+<td><code>dOm</code></td>
+<td>longitude of the ascending node, relative to the first planet of the table</td>
+<td>+-45 deg if both transit, else +-180 deg</td>
+</tr>
+</tbody>
+</table>
+<p>and for the star <code>mstar</code> and <code>rstar</code> (M* and R*), within 6 sigma of their prior. Depending on the data there are also <em>nuisance parameters</em>: the RV offset and jitter per instrument, and in photodynamical mode Rp/R* per planet, the limb darkening, and per light-curve segment the flux level, the extra noise and the Gaussian-process parameters (next section). All ranges can be changed under <em>Prior ranges</em>.</p>
+<p><em>Why these parameters.</em> The mass ratio on a log scale lets the fit move over decades of mass in the same way; <code>ecosw</code>, <code>esinw</code> avoid the undefined omega of a circular orbit; <code>phi</code> instead of a time of periastron is well defined for any eccentricity and close to what transits measure directly.</p>
+<p><em>Osculating and mean period.</em> <code>P</code> is the period that the planet would have on a Kepler orbit with its position and velocity at <em>t_start</em>. Near a resonance this differs from the mean time between transits: for Kepler-88 b the osculating period at <em>t_start</em> is 10.934 d, the mean period 10.954 d. <code>summary.txt</code> gives both. Enter the mean period (from the TTV module) in the planet table: it is only a start value. Osculating elements, including omega, also change with the chosen <em>t_start</em>; compare them with published values only at the same epoch.</p>
+<h3 id="The-probability-ln-p">The probability ln p<a class="anchor-link" href="#The-probability-ln-p">¶</a></h3><p>Each parameter set gets a probability, ln p = ln prior + ln L. This is the number shown by <strong>Check ln p</strong> and in the log.</p>
+<ul>
+<li><p><strong>Mid-times.</strong> For every observed mid-time t_obs with uncertainty sigma, the model time t_model of the same transit gives</p>
+<p>ln L = -1/2 x sum[ (t_obs - t_model)^2 / s^2 + ln(2 pi s^2) ],  with s^2 = sigma^2 + floor^2,</p>
+<p>where <em>floor</em> is the <em>Mid-time error floor</em>. A model transit is matched to the observed one by its number (epoch).</p>
+</li>
+<li><p><strong>RVs</strong> (if given): the same form, with s^2 = sigma^2 + jitter^2 (a jitter per instrument, a fit parameter) and an offset per instrument.</p>
+</li>
+<li><p><strong>Light curves</strong> (photodynamical mode): see the next section.</p>
+</li>
+<li><p><strong>Prior.</strong> Every parameter must lie inside its range (uniform prior); M* and R* have Gaussian priors (Step 1). A parameter set is rejected (ln p = -infinity) when an eccentricity reaches e_max (<em>Prior ranges</em>), when two neighbouring planets are too close for a stable orbit (mutual Hill radius criterion), when a planet entered as non-transiting would transit, or when the integration fails.</p>
+</li>
+</ul>
+<p>ln p itself has no absolute meaning: its value depends on the number of data points and their uncertainties (in photodynamical mode about -0.9 per light-curve point at a good fit, because the flux is in ppt). Use it to compare fits of the same data: a difference of 1 to 2 is small, a difference of tens is large.</p>
+<h3 id="Stage-1:-the-prefit-(global-search)">Stage 1: the prefit (global search)<a class="anchor-link" href="#Stage-1:-the-prefit-(global-search)">¶</a></h3><p><strong>Why.</strong> For planets near a resonance, ln p has many separate maxima: different combinations of phases, eccentricities and masses give almost the same transit times. A local fit started from a guess ends in the nearest maximum, which is often the wrong one. The prefit therefore first searches the whole parameter space with a fast, simplified measure.</p>
+<p><strong>What it minimises: the prefit total.</strong></p>
+<p>total = sum over transiting planets [ (t_obs - t_model)^2 / s^2 ]  (+ RV term)</p>
+<p>the chi-square of the mid-times, without the constant terms of ln L. The mid-times of all facilities are used, also in photodynamical mode.</p>
+<p>With RVs an RV term is added. Its form is chosen automatically, once for the whole fit (not per planet):</p>
+<ul>
+<li><p><strong>All planets of the fit transit: <em>RV prior</em>.</strong> Their periods and transit times are known from the mid-times, so before the search the RVs are fitted with circular Keplerian orbits at those periods (one offset per instrument). This gives the semi-amplitude K of each planet. For every planet whose K is measured at more than 3 sigma, the resulting minimum mass becomes a Gaussian prior in the search: ((m - m_RV)/s)^2 is added to the total. The RVs themselves are not compared with the N-body model in the search.</p>
+</li>
+<li><p><strong>At least one planet does not transit: <em>N-body RVs</em>.</strong> The period and phase of a non-transiting planet are not known in advance, so its Keplerian orbit cannot be fitted beforehand. Instead, for every trial set of parameters the N-body integration gives the velocity of the star at the times of the RVs. This velocity is the sum of the reflex motions of <strong>all</strong> planets of the fit (transiting and non-transiting), including their mutual perturbations. The RV term is then</p>
+<p>sum over all RVs [ (v_obs - v_model - offset_instrument)^2 / (sigma^2 + jitter^2) ],</p>
+<p>where the offset of each instrument is not a search parameter but is computed directly as the best value for the trial (the weighted mean of v_obs - v_model of that instrument), and the jitter is the same fixed value for all instruments (<em>RV jitter in the search</em>). Kepler-88 is an example: b transits, c and d do not, so the search compares all 55 RVs with the summed velocity of b, c and d.</p>
+</li>
+</ul>
+<p>In the ML stage and the MCMC, the RVs always enter as in ln L above: N-body velocities of all planets, with the offset and jitter of each instrument as free parameters.</p>
+<p><strong>What is varied:</strong> per planet <code>log_q</code>, <code>P</code>, <code>phi</code>, <code>ecosw</code> and <code>esinw</code>; for non-transiting planets also the orientation of the orbit. <code>b</code> of transiting planets, M* and R* stay at their start values: the transit times hardly depend on them. The ML stage frees them.</p>
+<p><strong>Search ranges:</strong></p>
+<ul>
+<li><p>the prior ranges of <code>log_q</code> and <code>P</code>;</p>
+</li>
+<li><p>the phase of a transiting planet: within +-0.1 of a period around the value predicted by a straight-line fit to its mid-times (this saves a lot of search time); a non-transiting planet gets the full phase range 0-1;</p>
+</li>
+<li><p><code>ecosw</code> and <code>esinw</code>: each within +-0.4, and solutions with e &gt; 0.45 are rejected;</p>
+</li>
+<li><p>the orientation of a non-transiting planet: its mutual inclination i_mut relative to the first planet (from 0 to the maximum under <em>Prior ranges</em>, default 15 deg) and the direction psi of the tilt (-180 to 180 deg). The module converts (i_mut, psi) into <code>cosi</code> and <code>dOm</code>. Searching in these coordinates keeps the orbits nearly flat, as in compact systems, while still allowing every direction of tilt.</p>
+<p><em>Definition of i_mut and psi.</em> Take the orbit normal (the direction of the orbital angular momentum) of the reference planet, the first transiting planet in the list. The orbit normal of the non-transiting planet makes the angle i_mut with it, so it lies on a cone with half-opening i_mut around the reference normal. psi is the position on that cone, measured from the direction in which the inclination on the sky increases, towards the direction in which the longitude of the node increases:</p>
+<ul>
+<li>psi = 0: i = i_ref + i_mut and the same node: the orbit is tilted only in inclination;</li>
+<li>psi = 180 deg: i = i_ref - i_mut, same node;</li>
+<li>psi = +-90 deg: the inclination stays about the same and the node turns by about +-i_mut (exactly for an edge-on reference orbit): the orbit is rotated in the plane of the sky;</li>
+<li>in general, for small i_mut: i - i_ref = i_mut cos psi and (Omega - Omega_ref) sin i_ref = i_mut sin psi.</li>
+</ul>
+<p>The prefit and the perturber search report i_mut and psi; the ML fit and the MCMC use <code>cosi</code> and <code>dOm</code> (the node relative to the reference planet).</p>
+</li>
+</ul>
+<p><strong>Method: differential evolution.</strong> A population of trial parameter sets is spread evenly over the search ranges (a Sobol sequence; about 15 members per varied parameter). In each generation every member gets a challenger:</p>
+<ol>
+<li>take the best member and add the difference of two other random members, multiplied by a factor F between 0.5 and 1 (different each generation);</li>
+<li>mix this with the member: each parameter is taken from the new vector with probability 0.7, otherwise from the member;</li>
+<li>the challenger replaces the member if its prefit total is lower.</li>
+</ol>
+<p>The population thus moves towards good regions while the differences between members set the step size automatically: large at the start, small when the population has gathered around a solution. <em>Prefit generations</em> sets the number of generations. The members of a generation are computed in parallel on the <em>Processes</em>. The log shows every 5 generations the best and the median total; when the median approaches the best, the population has converged. The population is saved in <code>prefit_checkpoint.npz</code> in the output folder: a next <em>Prefit + ML</em> continues from it (with more generations if you raise the number), and deleting the file starts a fresh search.</p>
+<p><strong>Polishing.</strong> At the end, the 6 best members that are really different (in phase by more than 0.02 or in period by more than 0.1 %) are each refined with a local least-squares fit (at most 150 evaluations). They are written, best first, to <code>prefit_results.json</code>, and the log lists them per line:</p>
+<ul>
+<li><em>total</em>: the prefit total;</li>
+<li><em>chi2_b (rms ... min)</em>: the chi-square and the rms of the mid-time residuals of each transiting planet;</li>
+<li><em>prior m_..</em>: the term of the RV prior, if any;</li>
+<li>the mass and eccentricity of each planet, and the TTV half-amplitude of the transiting planets.</li>
+</ul>
+<p>The best one is the start of the ML stage (<code>prefit_start.json</code>). A clear winner (the next solution worse by tens or hundreds) indicates a well-defined solution. Several solutions within a few units mean that the mid-times alone cannot decide; RVs or the light curves then help.</p>
+<p>With a <em>Start file</em>, the prefit is skipped and the ML stage starts from that file. This is the normal way to start a light-curve fit, or to continue an earlier fit. With <em>Seed a new global search with it</em> ticked, the prefit does run, with the start file inserted into its population (the log says "... inserted into the population: chi2_prefit = ..."). Parameters that the start file does not have (e.g. a planet that was added since) are drawn as usual.</p>
+<h3 id="Stage-2:-maximum-likelihood-(ML)">Stage 2: maximum likelihood (ML)<a class="anchor-link" href="#Stage-2:-maximum-likelihood-(ML)">¶</a></h3><p>From the prefit solution, <strong>all</strong> parameters are adjusted to the highest ln p, now including <code>b</code>, M*, R* and the nuisance parameters. The optimiser is L-BFGS-B: a quasi-Newton method that builds up an approximation of the curvature of ln p from successive gradients and respects the allowed ranges. The gradient is computed numerically: each parameter in turn is changed by a small step. A gradient therefore costs as many evaluations as there are parameters, computed in parallel on the <em>Processes</em>. The log reports the time per evaluation ("ms/evaluation").</p>
+<p>The ML fit runs in steps:</p>
+<ol>
+<li><strong>step 1</strong>: only the nuisance parameters (at most 50 iterations), so that the noise model fits before the orbits are adjusted;</li>
+<li><strong>step 2</strong>: all parameters;</li>
+<li><strong>restarts</strong>: step 2 again with central differences for the gradient (twice the cost, more accurate), as long as ln p still improves by more than 0.05.</li>
+</ol>
+<p><em>ML iterations per step, restarts</em> (under <em>Data and run settings</em>) set the maximum number of iterations of step 2 and of each restart (default 400), and the maximum number of restarts (default 3). A light-curve fit with many parameters may need 1000-2000 iterations per step.</p>
+<p>Every 10 iterations the log shows a progress line ("iteration 40/400 lnP ..."). At the end of each step it says why the step stopped:</p>
+<ul>
+<li><em>converged</em>: ln p no longer improves, or the gradient is (almost) zero: the maximum is reached;</li>
+<li><em>maximum number of iterations reached</em>: the step was still improving; the next restart continues (or raise the number of iterations);</li>
+<li><em>the line search found no further improvement</em>: the optimiser could not find a better point along its search direction. With a numerical gradient this usually means that the gradient is not accurate enough on a narrow, curved ridge of ln p, not that the fit failed; the next restart, with a more accurate gradient, continues.</li>
+</ul>
+<p>Kepler-88 (light curves + RVs, 127 parameters, 1000 iterations per step): step 2 stopped on the line search; the three restarts gained 112, 36 and 20 in ln p and each stopped at 1000 iterations, so the maximum was not yet reached exactly. Gains of this size come from crawling along a curved ridge of ln p; they change the parameters by much less than their uncertainties, and the MCMC finds the top of the ridge anyway.</p>
+<p>When all restarts are used and ln p is still rising, continue from the result: copy <code>output_.../start.json</code> (a new run overwrites it), enter the copy as <em>Start file</em>, and press <em>Prefit + ML</em> again.</p>
+<p>The result is in <code>output_ttv/</code> (or <code>output_photodyn/</code>): <code>summary.txt</code>, <code>results.json</code>, <code>start.json</code> and the figures (<em>Output files</em> below).</p>
+<p><strong>Is the fit good?</strong></p>
+<ul>
+<li>Compare in <code>summary.txt</code> the rms of the mid-time residuals with the typical mid-time uncertainty, and the chi-square with the number of mid-times. Similar values mean that the model describes the data; a much larger rms means a wrong solution or underestimated uncertainties; a much smaller chi-square means that the uncertainties are too large (then the MCMC uncertainties will be conservative).</li>
+<li>Look at <code>ttv_oc.png</code> (and <code>photometry.png</code>, <code>photometry.pdf</code>, <code>rv.png</code>).</li>
+<li>Check the plausibility: masses against RV estimates, eccentricities (be careful with values near the maximum), the mutual inclination.</li>
+</ul>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=2e7df74d">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<h2 id="How-the-light-curve-fit-works">How the light-curve fit works<a class="anchor-link" href="#How-the-light-curve-fit-works">¶</a></h2><p>In photodynamical mode the data are the light curves themselves. The mid-times measured on those light curves are not used, since that would count the same transits twice. The log says, for example, "mid-times b: 40 (0 in the likelihood, Kepler omitted)". Mid-times from other telescopes are still used.</p>
+<h3 id="The-transit-model">The transit model<a class="anchor-link" href="#The-transit-model">¶</a></h3><p>For every transit that the N-body integration predicts inside a light curve, a transit light curve is computed (batman [6]) at that transit's own time and with its own impact parameter, both from the integration. The model therefore contains the TTVs and also the transit duration variations (TDVs) that follow from the changing orbits. These carry extra information on the masses and the orientation of the orbits that the mid-times alone do not have.</p>
+<ul>
+<li><strong>Rp/R*</strong> per transiting planet, between 0.2 and 3 times the value in the table.</li>
+<li><strong>a/R*</strong> is not a free parameter: it follows from the period, M* and R* (Kepler's third law). Together with b and the eccentricity it sets the duration and shape of each transit, so the transit shape constrains the stellar density.</li>
+<li><strong>Limb darkening</strong>: a quadratic law, one for the whole light curve, with the parameters q1 and q2 of Kipping [7] (each uniform between 0 and 1, which covers exactly all physically allowed limb-darkening laws). They are converted to the usual coefficients u1 = 2 sqrt(q1) q2 and u2 = sqrt(q1) (1 - 2 q2).</li>
+<li><strong>Long exposures</strong>: for a cadence longer than 14 minutes (e.g. Kepler long cadence, 30 min) the model is averaged over the exposure (7 sub-exposures), so that the transit is smeared as in the data.</li>
+</ul>
+<p>The flux is handled in ppt (parts per thousand) relative to 1: a transit 1.2 ppt deep is a dip from 0 to -1.2.</p>
+<h3 id="Segments-and-the-noise-model">Segments and the noise model<a class="anchor-link" href="#Segments-and-the-noise-model">¶</a></h3><p>The light curves are split into <strong>segments</strong>, one per TESS sector or Kepler quarter. The files of one quarter (Kepler short cadence comes per month) together form one segment. Each segment has its own noise model:</p>
+<table>
+<thead>
+<tr>
+<th>parameter</th>
+<th>meaning</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td><code>sN_F0</code></td>
+<td>flux level of segment N (ppt): the out-of-transit flux is not exactly 1</td>
+</tr>
+<tr>
+<td><code>sN_ln_jit</code></td>
+<td>extra white noise (ln, ppt), added in quadrature to the flux uncertainties</td>
+</tr>
+<tr>
+<td><code>sN_ln_sig</code>, <code>sN_ln_Prot</code>, <code>sN_ln_Q0</code>, <code>sN_ln_dQ</code>, <code>sN_f_gp</code></td>
+<td>the Gaussian process (below)</td>
+</tr>
+<tr>
+<td><code>sN_D</code></td>
+<td>dilution factor (only with <em>Dilution : free</em>): the transits are multiplied by D (&lt; 1: diluted by another star)</td>
+</tr>
+</tbody>
+</table>
+<p><strong>The Gaussian process (GP).</strong> Stellar spots make the brightness of the star vary with its rotation. Instead of first flattening the light curves (which can distort the transits), the GP models this variability together with the transits. A GP describes the variability statistically: by how much the flux varies and over which time scales, not by a fixed curve. The likelihood of a segment is then that of the residuals (data - transit model - F0) under correlated noise with that description. The kernel is the <em>RotationTerm</em> of celerite2 [8], a sum of two damped oscillations at the rotation period P_rot and at P_rot/2:</p>
+<ul>
+<li><code>ln_sig</code>: the amplitude of the variability (ln, ppt);</li>
+<li><code>ln_Prot</code>: the rotation period, within <em>Rotation period range</em> (ln, days);</li>
+<li><code>ln_Q0</code>: the quality factor of the second oscillation: how coherent the variability is (low: spots change quickly);</li>
+<li><code>ln_dQ</code>: how much more coherent the first oscillation is than the second;</li>
+<li><code>f_gp</code>: the relative amplitude of the oscillation at P_rot/2.</li>
+</ul>
+<p>celerite2 computes this likelihood in a time proportional to the number of points, which makes GPs on tens of thousands of points possible.</p>
+<p><em>What the GP can determine.</em> With windows around the transits (below), each window covers only a day or less. For a slowly rotating star (Kepler-88: about 31 days) the variability within one window is then almost a straight line, so the GP acts mainly as a smooth local trend that sets the flux level around each transit. The rotation period is then hardly determined; this does not matter, as long as its range contains the true value. For a quiet star you can switch the GP off (<em>Gaussian process</em> unticked): each segment then has only F0 and the jitter. Compare the result with that of the fit with the GP.</p>
+<h3 id="Windows-around-the-transits">Windows around the transits<a class="anchor-link" href="#Windows-around-the-transits">¶</a></h3><p><em>Window around transits [h]</em> keeps only the light-curve points within that many hours of a measured mid-time (from the mid-time XML files of the transiting planets); 0 keeps the whole light curve. Short-cadence light curves are long (Kepler 60 s: about 130 000 points per quarter, TESS 20 s even more), and the time per evaluation grows with the number of points. A window of 2 to 3 transit durations on each side keeps the transit and enough baseline for the flux level and the trend. For Kepler-88 b (duration 3.65 h), +-12 h kept 58 471 of 643 900 points. The log reports this after <em>Write configuration</em>. A transit without a measured mid-time (for instance in a data gap, or a cycle that was left out in the transit fitter) falls outside the windows.</p>
+<h3 id="The-fit">The fit<a class="anchor-link" href="#The-fit">¶</a></h3><p>The fit uses the same stages as the mid-time fit: prefit (on the mid-times, see above; usually skipped with a <em>Start file</em>), ML and MCMC. Recommended:</p>
+<ol>
+<li>First fit the <strong>mid-times</strong> (mode <em>Mid-transit times</em>, <em>Prefit + ML</em>). This is fast, and the global search runs there.</li>
+<li>Switch to <strong>Light curves</strong>, click <strong>Use the last mid-time fit</strong> (this fills in the <em>Start file</em>), and run <em>Prefit + ML</em>. The orbits start at the mid-time solution; step 1 of the ML fit first adapts the noise model of all segments.</li>
+</ol>
+<p><strong>Number of parameters and run time.</strong> Each segment adds 7 parameters with a GP (2 without; 1 more with free dilution). 14 Kepler quarters with GP give 98 noise parameters, plus 3 for Rp/R*, q1, q2 and the parameters of the orbits and the star (15 for Kepler-88 b and c, 22 with planet d), and 4 for the RVs (offset and jitter of two instruments): 127 in all for Kepler-88 with RVs. One gradient then costs 127 evaluations (254 with central differences), and the ML fit needs hundreds to thousands of iterations. The time per evaluation depends mostly on the number of light-curve points. Kepler-88 with 58 471 points took 12 to 14 ms per evaluation on 8 processes: step 1 took 1 minute, step 2 6 minutes, and each restart of 1000 iterations 70 to 80 minutes; about 4 hours in all.</p>
+<p><strong>Output.</strong> Besides the usual files:</p>
+<ul>
+<li><code>photometry.png</code>: all transits of each transiting planet folded on the transit times of the model, with the Gaussian process and the other planets removed, the data in 10-minute bins, the model, and the residuals below. The title gives the number of transits with data.</li>
+<li><code>photometry.pdf</code>: page 1 is this overview; then, per segment, every transit separately (data minus GP, 10-minute bins, model, residuals offset below), with its time and the rms of its residuals in the panel title. Use it to spot a single bad transit (a gap, a flare, a trend that the GP did not follow).</li>
+<li><code>summary.txt</code> gives Rp/R*, the limb darkening and the noise parameters of each segment.</li>
+</ul>
 </div>
 </div>
 </div>
@@ -7995,12 +8223,24 @@ a.anchor-link {
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="The-perturber-search">The perturber search<a class="anchor-link" href="#The-perturber-search">¶</a></h2><p>If a planet shows TTVs but its perturber does not transit, the period of the perturber is unknown. The search works in steps.</p>
-<p><strong>1. The super-period.</strong> A planet near a mean-motion resonance with a perturber shows sinusoidal TTVs with a <em>super-period</em> S. The search finds S in a periodogram of the O-C of the transiting planet (the same signal as the <em>Periodic</em> fit of the TTV module).</p>
-<p><strong>2. Candidate periods.</strong> For a perturber near an a:b resonance (P'/P close to a/b), the super-period is</p>
-<p style="text-align:center; font-size:120%"><b>S = 1 / | a/P' − b/P |</b></p>
-<p>so every resonance (2:1, 3:2, 4:3, 5:4, 3:1, 5:3), on both sides of the transiting planet (perturber inside or outside), gives two candidate periods P'. One TTV signal can therefore come from many different perturbers (24 candidates in the example below).</p>
-<p><strong>3. Screening.</strong> For every candidate, three short prefits (different random starts; the best one counts) are run with the period of the perturber restricted to that candidate. This gives a first ranking.</p>
+<h2 id="The-perturber-search">The perturber search<a class="anchor-link" href="#The-perturber-search">¶</a></h2><p>If a planet shows TTVs but its perturber does not transit, the period of the perturber is unknown. The search finds it in steps; in the table the perturber is a non-transiting planet with <em>Search P</em> ticked (its period in the table is then ignored).</p>
+<p><strong>1. The super-period.</strong> A planet near a mean-motion resonance with a perturber shows nearly sinusoidal TTVs with a <em>super-period</em> S [2], the same signal as the <em>Periodic</em> fit of the TTV module. The search fits a straight line (a linear ephemeris) to the mid-times of the transiting planet and computes a periodogram of the residuals (O-C): for each trial period between 4 x P and 2 x the time span of the data, a sinusoid is fitted together with the straight line, and the drop in chi-square is the <em>power</em>. The highest peak gives S (<code>oc_periodogram.png</code>).</p>
+<p><strong>2. Candidate periods.</strong> For a perturber near an a:b resonance (period ratio close to a/b, a &gt; b) the super-period is</p>
+<p style="text-align:center; font-size:120%"><b>S = 1 / | a/P_out − b/P_in |</b></p>
+<p>Given P (the transiting planet) and S, every resonance gives four candidate periods P' of the perturber:</p>
+<ul>
+<li>perturber <strong>outside</strong> (P_out = P'): P' = a / (b/P − 1/S) or P' = a / (b/P + 1/S);</li>
+<li>perturber <strong>inside</strong> (P_in = P'): P' = b / (a/P + 1/S) or P' = b / (a/P − 1/S).</li>
+</ul>
+<p>The two values per side lie just <em>wide</em> of and just <em>narrow</em> of exact resonance. The resonances 2:1, 3:2, 4:3, 5:4, 3:1 and 5:3 give 24 candidates. The TTV period alone cannot tell them apart: the amplitude and shape of the TTVs, the RVs and the stability of the orbits do. Each candidate gets a search window of width about 2 x P'^2 / (a T) on each side, for a time span T: the resolution with which the data determine S.</p>
+<p><strong>3. Screening.</strong> For every candidate, short prefits are run with the period of the perturber restricted to its window:</p>
+<ul>
+<li>population 10 per parameter, 60 generations, the 2 best solutions polished;</li>
+<li>eccentricities of all planets within a small box (e cos omega and e sin omega within +-0.1, e below 0.11): near-resonant systems usually have low eccentricities, and a small box makes the short search reliable;</li>
+<li>the orientation of the perturber fixed at the <em>cos i</em> of the table and the same node as the transiting planet;</li>
+<li>with RVs, the N-body RV term of the prefit (above).</li>
+</ul>
+<p>A single short global search depends on luck (in the example below the same candidate gave totals from 316 to 3464), so 3 prefits with different random starts (<em>seeds</em>) are run per candidate and the best counts. All runs (24 candidates x 3 seeds = 72) run in parallel, one process each, on the <em>Processes</em>. This gives a first ranking by prefit total.</p>
 <p><strong>4. Refinement: Quick or Thorough.</strong> The best candidates are then fitted more carefully. The choice <em>Perturber search</em> under <em>Data and run settings</em> decides how:</p>
 <table>
 <thead>
@@ -8013,7 +8253,7 @@ a.anchor-link {
 <tbody>
 <tr>
 <td>after the screening</td>
-<td>a full prefit of the <strong>2</strong> best candidates</td>
+<td>a full prefit (population 15, 250 generations) of the <strong>2</strong> best candidates</td>
 <td>for the <strong>3</strong> best candidates: a grid over the <strong>orientation of the perturber's orbit</strong>, then a full prefit with free orientation</td>
 </tr>
 <tr>
@@ -8038,51 +8278,167 @@ a.anchor-link {
 </tr>
 </tbody>
 </table>
-<p><em>Why the orientation matters.</em> The TTVs of the transiting planet depend strongly on how the orbit of the perturber is tilted relative to the orbit of the transiting planet: in the example, tilting the node of the perturber by only half a degree shifts the transit times by more than half an hour. Transits do not tell this tilt. With a wrong tilt the fit can still find the right period, but it compensates with a wrong mass and wrong eccentricities. The <em>Thorough</em> search therefore tries 40 orientations (5 mutual inclinations between 0 and 15 degrees x 8 tilt directions, two short fits each; with a larger maximum mutual inclination, one more row of 8 per 3 degrees), and starts a full fit from the 3 best. This is repeated for each of the 3 best candidates of the screening, so a candidate that ranked only second or third in the screening (with the wrong orientation) can still win.</p>
+<p><em>Why the orientation matters.</em> The TTVs of the transiting planet depend strongly on how the orbit of the perturber is tilted relative to the orbit of the transiting planet. In the example, tilting the node of the perturber by only half a degree shifts the transit times by more than half an hour. Transits do not tell this tilt. With a wrong tilt the fit can still find the right period, but it compensates with a wrong mass and wrong eccentricities.</p>
+<p><em>The geometry grid (Thorough).</em> For each of the 3 best candidates:</p>
+<ol>
+<li>A grid over the mutual inclination i_mut and the tilt direction psi. For the default maximum of 15 degrees, i_mut takes the values 1.5, 4.5, 7.5, 10.5 and 13.5 degrees (centres of 5 equal intervals; one more per 3 degrees with a larger maximum). psi takes 8 directions, -180, -135, ..., 135 degrees. That makes 40 grid points.</li>
+<li>Per grid point, 2 short prefits (2 seeds, the same small eccentricity box as the screening) with the orientation fixed at that point.</li>
+<li>A full prefit with the orientation free (within the bounds), whose population is seeded with the 3 best grid solutions.</li>
+</ol>
+<p>A candidate that ranked only second or third in the screening (with the wrong orientation) can therefore still win. The winner of all candidates then gets the maximum-likelihood fit.</p>
 <p><em>Which to choose?</em> Use <strong>Thorough</strong> when you want the perturber itself: its mass, its orbit, a start for the light-curve fit or the MCMC. Use <strong>Quick</strong> for a first look, or when a resonance and a period are all you need. The run times grow with the number of mid-times and planets, and roughly with 1 / <em>Processes</em>; leave the computer on (and, under WSL, the terminal open) during a <em>Thorough</em> search.</p>
-<p>The ranking is written to <code>perturber_search/perturber_search.md</code>: the lower the <em>prefit total</em>, the better.</p>
+<p><strong>5. Output.</strong> The ranking is written to <code>perturber_search/perturber_search.md</code> (and <code>.json</code>): the lower the <em>prefit total</em>, the better. The start file of the best candidate is <code>perturber_search/best_start.json</code>; with <em>Thorough</em> the ML fit is in <code>perturber_search/ml/</code>.</p>
 <img alt="No description has been provided for this image" src="./help_figures/PhotoDyn_search.png"/>
 <p>How to read the ranking:</p>
 <ul>
-<li>A difference of a few units in the total is not decisive; a difference of tens to hundreds is.</li>
-<li><strong>e at bound</strong> : the solution needs an eccentricity at the edge of the search range. This is usually a wrong period compensated by an extreme orbit: be suspicious of such candidates.</li>
-<li><strong>stage</strong> : <em>screen</em> (short prefit only), <em>refined</em> (Quick) or <em>geometry</em> (Thorough; the note gives the mutual inclination <em>i_mut</em> and the tilt direction <em>psi</em> that were found). Compare candidates of the same stage: a refined or geometry total is better determined than a screening total.</li>
+<li><strong>Delta total</strong> : the difference with the best candidate. A difference of a few units is not decisive; a difference of tens to hundreds is.</li>
+<li><strong>mass, e</strong> : the mass and eccentricity of the perturber in that solution.</li>
+<li><strong>e at bound</strong> : the solution needs an eccentricity above 85 % of the eccentricity limit of the search (e &gt; 0.38 for the limit 0.45). This is usually a wrong period compensated by an extreme orbit: be suspicious of such candidates.</li>
+<li><strong>stage</strong> : <em>screen</em> (short prefit only), <em>refined</em> (Quick) or <em>geometry</em> (Thorough; the note gives the mutual inclination <em>i_mut</em> and the tilt direction <em>psi</em> that were found, and the corresponding cos i and node). Compare candidates of the same stage: a refined or geometry total is better determined than a screening total.</li>
 </ul>
 <p>After the search:</p>
 <ul>
-<li><strong>Thorough</strong> : the result is in <code>perturber_search/ml/</code> (<code>summary.txt</code>, figures, <code>start.json</code>). Enter the period of the winner in the table (untick <em>Search P</em>) and use <code>perturber_search/ml/start.json</code> as <em>Start file</em> for further fits (e.g. the light-curve fit).</li>
+<li><strong>Thorough</strong> : the result is in <code>perturber_search/ml/</code> (<code>summary.txt</code>, figures, <code>start.json</code>). Enter the period of the winner in the table (untick <em>Search P</em>) and use <code>perturber_search/ml/start.json</code> as <em>Start file</em> for further fits (e.g. the light-curve fit or the MCMC).</li>
 <li><strong>Quick</strong> : enter the period of the best candidate in the table (untick <em>Search P</em>), with <code>perturber_search/best_start.json</code> as <em>Start file</em>, and run <strong>Prefit + ML</strong>. Remember that its mass is not reliable.</li>
 </ul>
+<p><em>Mirror solutions.</em> The transits cannot tell on which side of the sky plane the perturber's orbit is tilted: an orbit with inclination 90 + x degrees and one with 90 - x degrees (with the corresponding node) give the same transit times. The search finds one of the two; both are equally good.</p>
 </div>
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=38740f4d">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=9feef2fb">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
 <div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
-<h2 id="MCMC-:-the-uncertainties">MCMC : the uncertainties<a class="anchor-link" href="#MCMC-:-the-uncertainties">¶</a></h2><p>The fit gives the best values; the <strong>MCMC</strong> (Markov chain Monte Carlo, emcee [4]) gives their uncertainties: it samples all parameter sets that fit the data, and reports per parameter the median with the 16 % and 84 % limits (1 sigma), also for the masses in Earth or Jupiter masses.</p>
-<p>How to run it:</p>
-<ol>
+<h2 id="MCMC-:-the-uncertainties">MCMC : the uncertainties<a class="anchor-link" href="#MCMC-:-the-uncertainties">¶</a></h2><p>The ML fit gives the best values; the <strong>MCMC</strong> (Markov chain Monte Carlo, emcee [4]) gives their uncertainties. It produces a long list of parameter sets (<em>samples</em>), drawn in proportion to their probability p. The spread of the samples of a parameter is its uncertainty, and the correlations between parameters are in the samples too. Per parameter the median is reported, with the 16 % and 84 % points as the 1-sigma limits, also for the masses in Earth or Jupiter masses.</p>
+<h3 id="How-it-works">How it works<a class="anchor-link" href="#How-it-works">¶</a></h3><p>emcee runs an <strong>ensemble</strong> of <em>walkers</em> (parallel chains) through the parameter space. In each step every walker proposes a move, built from the positions of other walkers, and accepts it with a probability that depends on the change of ln p: a move to a higher ln p is always accepted, a move down by Delta is accepted with probability exp(-Delta). After enough steps the walkers are distributed as the posterior.</p>
+<ul>
+<li><strong>Moves.</strong> 80 % <em>differential-evolution</em> moves (a walker moves along the difference vector of two other walkers, scaled by about 2.38/sqrt(2 x number of parameters)), 20 % <em>snooker</em> moves (along the line through another walker). Because the moves use the spread of the ensemble itself, they adapt automatically to strongly correlated parameters, which is typical of TTV problems.</li>
+<li><strong>Walkers.</strong> <em>auto</em> = 4 x the number of fit parameters (at least 2 x the number + 2).</li>
+<li><strong>Start: the Laplace approximation.</strong> The walkers do not start at random, but in a cloud around the ML solution with the shape of the posterior near its peak. The module first finds, per parameter, a step that lowers ln p by about 0.5. With these steps it computes the curvature matrix (Hessian) of ln p, and draws the start positions from the Gaussian that this matrix describes (saved as <code>laplace.npz</code>). This saves most of the burn-in. Its cost is about (number of parameters)^2 x 2 evaluations: for 15 parameters a few seconds, for 116 parameters about 27 000 evaluations (minutes).</li>
+</ul>
+<h3 id="How-to-run-it">How to run it<a class="anchor-link" href="#How-to-run-it">¶</a></h3><ol>
 <li>First make a fit: <strong>Prefit + ML</strong>, or the <em>Thorough</em> <strong>Perturber search</strong> (its maximum-likelihood fit). The MCMC starts from the most recent of these for the chosen <em>Fit</em> mode; if there is none, from the <em>Start file</em>.</li>
 <li>Set under <em>MCMC</em>:<ul>
-<li><strong>Walkers</strong> : the number of chains that run together; <em>auto</em> = 4 x the number of fit parameters (recommended).</li>
+<li><strong>Walkers</strong> : the number of chains that run together (<em>auto</em> recommended).</li>
 <li><strong>Steps (per run)</strong> : the number of steps of this run (default 3000).</li>
-<li><strong>Continue the existing chain</strong> : the chain is saved step by step, so a next MCMC run adds its steps to it; this also works after <strong>Stop</strong>. Untick it to throw the old chain away and start a new one (e.g. after a new fit).</li>
+<li><strong>Continue the existing chain</strong> : the chain is saved step by step, so a next MCMC run adds its steps to it; this also works after <strong>Stop</strong>. Untick it to throw the old chain away and start a new one (e.g. after a new fit, or with another number of walkers).</li>
 </ul>
 </li>
-<li>Press <strong>MCMC</strong>. The log shows the progress ("MCMC step 150/3000 ... min to go").</li>
+<li>Press <strong>MCMC</strong>. The log shows the progress ("MCMC step 150/3000 ... min to go, acceptance ...").</li>
 </ol>
-<p>Results are in <code>output_ttv_mcmc/</code> (or <code>output_photodyn_mcmc/</code>):</p>
+<p><strong>Run time.</strong> One step costs one evaluation per walker; the time per step is about walkers x (ms/evaluation of the ML log). Mid-time fit of the synthetic example: 17 parameters, 68 walkers, about 0.2 s per step on 8 cores, so 3000 steps in 10 minutes. Mid-time + RV fit of Kepler-88: 26 parameters, 104 walkers, 0.4 to 0.6 s per step, so 15 000 steps in about 2 hours. Light-curve + RV fit of Kepler-88: 127 parameters, 508 walkers, about 13 ms per evaluation on a laptop with 8 processes, so about 7 s per step: 3000 steps take about 6 hours, and a chain of 15 000 steps more than a day. On Kaggle (next section) the same chain ran at 1.7 s per step: 24 200 steps in one session of 11.5 hours. Such chains are best run in the cloud.</p>
+<p><strong>Storage.</strong> The chain is saved step by step in <code>chain.h5</code>, so that it can be continued. A light-curve fit has 100+ parameters and 400+ walkers, 0.5 MB per step; 20 000 steps would take 10 GB. Therefore only every <em>thin_by</em>-th step is stored: with the default (<code>"thin_by": "auto"</code> in the <code>mcmc</code> part of the configuration) a stored step takes about 25 kB, i.e. every 21st step for the light-curve fit of Kepler-88 and every step for a mid-time fit. Since successive steps of a walker are strongly correlated (tau is hundreds to thousands of steps), this loses practically nothing. A continued chain keeps its own thinning; the log, <code>summary.txt</code> and <code>chain_diagnostics.py</code> give all numbers in steps.</p>
+<h3 id="Results">Results<a class="anchor-link" href="#Results">¶</a></h3><p>Results are in <code>output_ttv_mcmc/</code> (or <code>output_photodyn_mcmc/</code>):</p>
 <ul>
-<li><code>summary.txt</code> : the best fit and, under <em>Posterior</em>, the median and the 1-sigma limits of every parameter and of the masses; the line <em>MCMC:</em> gives the acceptance, the autocorrelation time tau_max and whether the chain has converged.</li>
-<li><code>corner.png</code> : the correlations between the most important parameters.</li>
-<li><code>chain.h5</code> : the chain itself (used to continue it).</li>
+<li><code>summary.txt</code> : the best fit and, under <em>Posterior</em>, the median and the 1-sigma limits of every parameter and of the masses. The line <em>MCMC:</em> gives the number of steps and walkers, the acceptance, the autocorrelation time tau_max, the burn-in and whether the chain has converged.</li>
+<li><code>corner.png</code> : the distributions of the most important parameters and their correlations, in pairs.</li>
+<li><code>chain.h5</code> : the chain itself (used to continue it); <code>chain.npy</code>: the samples after burn-in and thinning.</li>
 </ul>
-<p><strong>Has it converged?</strong> The chain is called converged when it is longer than 50 x tau_max after the burn-in. If <em>converged = False</em> (the log warns "probably not converged; extend the chain"), press <strong>MCMC</strong> again with <em>Continue</em> ticked until it is. Until then the uncertainties are only indicative.</p>
-<p>Run time: example below (17 parameters, 68 walkers) about 0.2 s per step on 8 cores, so 3000 steps take about 10 minutes; a light-curve fit is much slower per step.</p>
+<h3 id="Has-it-converged?">Has it converged?<a class="anchor-link" href="#Has-it-converged?">¶</a></h3><p>Consecutive samples of one walker are correlated: a walker needs a number of steps, the <strong>autocorrelation time tau</strong>, to 'forget' where it was. tau_max is the longest tau of all parameters. From it:</p>
+<ul>
+<li>the first min(3 tau_max, half the chain) steps are discarded as <strong>burn-in</strong> (the walkers still remember their start);</li>
+<li>the rest is <strong>thinned</strong> to every tau_min/2-th step;</li>
+<li>the chain is called <strong>converged</strong> when it is longer than 50 x tau_max after the burn-in. Only then are the uncertainties reliable; until then they are indicative.</li>
+</ul>
+<p>If <em>converged = False</em>, look at the <strong>stability</strong> line under it (in the log and in <code>summary.txt</code>). The chain after the burn-in is cut into two halves, and for every parameter the halves are compared:</p>
+<ul>
+<li>the <strong>shift</strong> of the median, in units of sigma; above 0.3 the chain is still drifting;</li>
+<li>the <strong>ratio of the widths</strong> (second half / first half); outside about 0.82-1.22 the walkers are still spreading out (or contracting).</li>
+</ul>
+<p><em>stable = True</em> means that both hold for all parameters. The medians can then be used; the uncertainties too, but mention that the formal criterion (50 tau) was not reached. With <em>stable = False</em> the log says "not converged and still drifting or spreading out": press <strong>MCMC</strong> again with <em>Continue</em> ticked. A continued run goes on from the last positions of the walkers, without a new fit.</p>
+<p><strong>Acceptance.</strong> The <em>acceptance</em> is the fraction of proposed moves that were accepted. With these moves, 0.1 to 0.4 is healthy. A low and still falling acceptance (below about 0.05), together with a tau that keeps growing in proportion to the length of the chain, means that the posterior has a shape that the sampler handles badly. Two cases are common:</p>
+<ul>
+<li><strong>a parameter that the data hardly constrain</strong>, for example the impact parameter b of a transiting planet in a mid-time fit (its distribution fills the whole prior range), or the mass of a planet whose own TTVs are not observed. Extending the chain mostly makes its distribution wider, not better known; more information helps (RVs, the light curves).</li>
+<li><strong>a narrow, curved ridge.</strong> Near a resonance the mid-times fix some combinations of masses, periods and eccentricities very precisely, but these combinations are not straight lines in the parameters. The sampler proposes moves along the straight line between two walkers; on a curved ridge that line leaves the ridge, and almost every move is rejected. Kepler-88 is an example: two posterior samples, joined by a straight line, typically have a point halfway that is 40-60 lower in ln p. The acceptance falls to about 0.01, but the posterior is found: the medians do not change between 3000, 6000 and 15000 steps. Use the stability check; other samplers (tested: smaller DE steps, ensemble slice sampling) are not faster on such a ridge.</li>
+</ul>
+<p><strong>Checking a chain.</strong> <code>chain_diagnostics.py</code> (in the photodyn folder) gives, for a finished chain: the acceptance per block of steps (the log shows the cumulative value), walkers that are stuck, tau at increasing chain length (does it grow with the chain?), the comparison of the two halves, trace plots and the most strongly correlated pairs of parameters:</p>
+<pre><code>python chain_diagnostics.py &lt;work folder&gt;/output_ttv_mcmc</code></pre>
+<p>It writes <code>chain_diagnostics.txt</code> and <code>chain_diagnostics.pdf</code> in that folder. Run it after the MCMC has stopped: HDF5 files are locked while being written.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=4d1873a4">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<h2 id="Running-the-MCMC-in-the-cloud-(Kaggle)">Running the MCMC in the cloud (Kaggle)<a class="anchor-link" href="#Running-the-MCMC-in-the-cloud-(Kaggle)">¶</a></h2><p>A long MCMC (a light-curve fit with a hundred or more parameters, or a chain that needs tens of thousands of steps) can run in the cloud instead of on your own computer. The module supports Kaggle (kaggle.com), which gives free notebook sessions of up to 12 hours on 4 CPU cores, also unattended ("Save &amp; Run All"); a run that needs more time is continued in a next session.</p>
+<p><strong>1. Export.</strong> Set the MCMC as for a local run (<em>Walkers</em>, <em>Steps (per run)</em>, <em>Continue the existing chain</em>) and press <strong>Export for cloud (Kaggle)...</strong> in the MCMC group. The module writes <code>cloud/photodyn_&lt;system&gt;_&lt;mode&gt;_&lt;date&gt;.zip</code> in the work folder, with:</p>
+<ul>
+<li><code>photodyn2p.py</code>, <code>config.json</code> (with its file paths made local) and every data file it uses (mid-times, RVs, light curves) and the start file;</li>
+<li>the existing chain <code>output_&lt;mode&gt;_mcmc/chain.h5</code>, if <em>Continue</em> is ticked, so that the cloud run adds its steps to it;</li>
+<li><code>run_cloud.py</code>: runs the MCMC, stops it cleanly at a time limit (default 11.5 h, inside Kaggle's 12 h; the chain is saved step by step, so nothing is lost) and zips the results into <code>results_output_&lt;mode&gt;_mcmc.zip</code>;</li>
+<li><code>kaggle_photodyn_mcmc.ipynb</code>: a ready notebook, and <code>README.txt</code> with these steps.</li>
+</ul>
+<p><strong>2. Run on Kaggle.</strong></p>
+<ol>
+<li><em>Datasets &gt; New Dataset</em>: upload the zip (Kaggle unpacks it).</li>
+<li><em>Code &gt; New Notebook &gt; File &gt; Import Notebook</em>: choose <code>kaggle_photodyn_mcmc.ipynb</code> from the zip.</li>
+<li>In the notebook: <em>Add Input</em> &gt; your dataset; under <em>Settings</em> switch <strong>Internet on</strong> (needed to install the packages; Kaggle asks for a verified phone number for this) and choose no accelerator (CPU).</li>
+<li><em>Save Version &gt; Save &amp; Run All (Commit)</em>: the run continues in the background, also with the browser closed.</li>
+<li>When it has finished: tab <em>Output</em> &gt; download <code>results_output_&lt;mode&gt;_mcmc.zip</code>.</li>
+</ol>
+<p><strong>3. Import.</strong> Press <strong>Import cloud results...</strong> and choose the downloaded zip. The chain, <code>summary.txt</code>, <code>corner.png</code> and the other files go to <code>output_&lt;mode&gt;_mcmc/</code> in the work folder; a chain that was already there is kept as <code>chain.h5.bak</code>. Check <em>converged</em> in <code>summary.txt</code>; if more steps are needed, export again with <em>Continue</em> ticked and run the new bundle.</p>
+<p>The bundle also runs on any other Linux machine with Python (a computing cluster, Google Colab):
+<code>pip install numpy scipy matplotlib batman-package celerite2 ttvfast emcee h5py corner</code>, then <code>python run_cloud.py --hours 11.5 --nproc 8</code>.</p>
+<p><em>Run time.</em> Kaggle's 4 cores are often slower than a modern desktop with 8 cores; the gain is that the run does not occupy your own computer. Use the time per step of a local run (log: "MCMC step ...") to choose <em>Steps (per run)</em>; a larger number does no harm, since <code>run_cloud.py</code> stops cleanly at the time limit and the next bundle continues the chain. A continued run starts sampling at once (no new fit). The bundle does not repeat the ML fit before a new chain (its start file is already a fit): the run starts with the Laplace approximation (a few minutes) and then samples. At the time limit, <code>run_cloud.py</code> asks photodyn2p to stop: the sampling ends after the current step and the chain so far is analysed as usual (<code>summary.txt</code>, <code>results.json</code>, <code>corner.png</code>), so these also come back in the results zip, together with the full log <code>run_log.txt</code>. For the light-curve + RV fit of Kepler-88 a Kaggle session gave 24 200 steps in 11.5 hours (1.7 s per step, about 4 times faster than a laptop with 8 processes). Its chain (one step in 21 stored) took 650 MB; to continue it, the next bundle carries the chain to Kaggle (134 MB as a zip). Upload such a bundle as a <strong>new dataset</strong> and replace the input of the notebook by it: the notebook uses the first <code>run_cloud.py</code> it finds, which could be the one of an older bundle in the same dataset.</p>
+<h3 id="Without-the-window">Without the window<a class="anchor-link" href="#Without-the-window">¶</a></h3><p>Export and import also work from a terminal, with the exoplanetpie window closed (in the exoplanetpie folder, in the conda environment of exoplanetpie):</p>
+<pre><code>python photodyn_cloud.py export WORK_FOLDER [--mode ttv|photodyn] [--steps N] [--walkers N] [--new-chain]
+python photodyn_cloud.py import results_output_ttv_mcmc.zip WORK_FOLDER</code></pre>
+<p><code>export</code> makes the same bundle as the button, in <code>WORK_FOLDER/cloud/</code>. It takes:</p>
+<ul>
+<li>the <strong>configuration</strong>: when an existing chain is continued, the configuration that made that chain (<code>output_&lt;mode&gt;_mcmc/config_used.json</code>), so that the parameters match; otherwise <code>config.json</code> of the work folder, as last written by the window. <code>--config</code> chooses another one.</li>
+<li>the <strong>start values</strong>: the most recent fit of the mode (<code>output_&lt;mode&gt;/start.json</code>), or <code>--start</code>.</li>
+<li>the <strong>mode</strong>, <strong>steps</strong> and <strong>walkers</strong> from that configuration, unless given with <code>--mode</code>, <code>--steps</code>, <code>--walkers</code>.</li>
+<li>the existing <strong>chain</strong> <code>output_&lt;mode&gt;_mcmc/chain.h5</code>, which is continued; <code>--new-chain</code> starts a new one.</li>
+<li><strong>photodyn2p.py</strong> from the photodyn folder set in the window; <code>--core</code> gives another one.</li>
+</ul>
+<p>The terminal prints which files it used. <code>python photodyn_cloud.py --help</code> lists all options.</p>
+</div>
+</div>
+</div>
+</div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=d8bb1fbd">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<h2 id="Long-term-dynamics-:-stability,-chaos-and-resonances">Long-term dynamics : stability, chaos and resonances<a class="anchor-link" href="#Long-term-dynamics-:-stability,-chaos-and-resonances">¶</a></h2><p>A fit says which orbits reproduce the data over a few years. The group <strong>Long-term dynamics</strong> integrates such a solution much longer, to see whether it is stable, whether the motion is regular or chaotic, and whether a pair of planets is in a mean-motion resonance.</p>
+<h3 id="How-to-run-it">How to run it<a class="anchor-link" href="#How-to-run-it">¶</a></h3><ol>
+<li><strong>Solution</strong> : an output folder with a fit result (<code>start.json</code>), the most recent first. <em>Refresh</em> updates the list.</li>
+<li><strong>Integration</strong> : the length in years (default 10 000). Three planets take about 1 s of CPU time per 300-1000 years.</li>
+<li><strong>Posterior samples</strong> : 0 integrates only the best fit. With an MCMC folder (<code>output_..._mcmc</code>), N random samples of the posterior are integrated too (in parallel with the number of processes), so that the result holds for the whole posterior and not only for the best fit.</li>
+<li>Press <strong>Long-term dynamics</strong>. It needs the package REBOUND: <code>pip install rebound</code>.</li>
+</ol>
+<h3 id="What-it-does">What it does<a class="anchor-link" href="#What-it-does">¶</a></h3><ul>
+<li><p><strong>Set-up.</strong> The planets get exactly the osculating (Jacobi) elements at the start time that the fit used, with the same conventions as TTVFast. As a check, the transit times of the new integration are compared with those of TTVFast over the span of the data; the log gives the largest difference (Kepler-88: 0.2 min over 340 transits, which is the accuracy of TTVFast itself). A difference of more than 1 minute gives a warning.</p>
+</li>
+<li><p><strong>Integration.</strong> REBOUND with the symplectic integrator WHFast, step = the shortest period / 40, in the invariable plane of the system (the plane perpendicular to the total angular momentum).</p>
+</li>
+<li><p><strong>Stability.</strong> The orbits are called unstable when a planet escapes, two planets come closer than their mutual Hill radius, a semi-major axis changes by more than 10 %, or an eccentricity reaches 0.99.</p>
+</li>
+<li><p><strong>Chaos: MEGNO.</strong> Together with the orbits, the code integrates how a tiny change of the starting conditions grows. The <strong>MEGNO</strong> indicator <y> summarises this: <y> goes to <strong>2</strong> for regular (quasi-periodic) motion and keeps <strong>growing</strong> for chaotic motion. The <strong>Lyapunov time</strong> is the time in which a small difference grows by a factor e; for regular motion it is much longer than the integration (it then only means that no chaos was found within the integration). Classification: <y> &lt; 2.2 regular, 2.2-4 weakly chaotic or not yet settled, &gt; 4 chaotic.</y></y></y></p>
+</li>
+<li><p><strong>Resonant angles.</strong> For every pair of neighbouring planets whose period ratio is within 5 % of a ratio j:k of order j-k = 1, 2 or 3 (2:1, 3:2, 5:3, 3:1, ...), the two resonant angles are computed:</p>
+<p>phi_in = j lambda_out - k lambda_in - (j-k) varpi_in,  phi_out = j lambda_out - k lambda_in - (j-k) varpi_out,</p>
+<p>with lambda the mean longitude and varpi the longitude of the pericentre. For every pair also the <strong>secular angle</strong> Delta varpi = varpi_in - varpi_out is computed (apsidal alignment or anti-alignment).</p>
+</li>
+<li><p><strong>Libration or circulation.</strong> An angle <strong>librates</strong> when it stays within an arc smaller than 360 degrees; the summary then gives the centre and the amplitude (half the width of the arc). It <strong>circulates</strong> when it passes through all values. An angle that drifts through less than a full turn during the whole integration is <strong>undetermined</strong>: its cycle is longer than the integration, so integrate longer. In a resonance, at least one resonant angle librates; near a resonance (as in most TTV systems) the angles circulate with the super-period of the TTVs.</p>
+</li>
+</ul>
+<h3 id="Results">Results<a class="anchor-link" href="#Results">¶</a></h3><p>In the folder <code>dynamics/</code> inside the chosen output folder:</p>
+<ul>
+<li><code>dynamics_summary.txt</code> : the check against TTVFast, stability, MEGNO and Lyapunov time, the resonances and the state of every angle, and the range of a, e and the inclination of every planet; with posterior samples also the fraction that is stable, regular, and librating per angle.</li>
+<li><code>dynamics.png</code> : a, e and MEGNO over the whole integration; the angles over the first 50 years (densely sampled), with their state over the whole integration in the title.</li>
+<li><code>dynamics.json</code> : all numbers; <code>dynamics_samples.csv</code> : one line per posterior sample.</li>
+</ul>
+<p><strong>Kepler-88 (TTV + RV fit).</strong> Over 20 000 years the best fit is stable and regular (<y> = 2.00). Planets b and c are close to 2:1 (osculating period ratio 2.037, 1.8 % wide of the resonance), but both resonant angles circulate. The eccentricity of b varies between 0.007 and 0.105.</y></p>
 </div>
 </div>
 </div>
@@ -8100,8 +8456,9 @@ a.anchor-link {
 <li><code>start.json</code> : the best parameters, usable as a start for a next run (the <strong>MCMC</strong> button starts from it).</li>
 <li><code>ttv_oc.png</code> : the O-C of the transiting planets with the model.</li>
 <li><code>rv.png</code> : the RVs with the model (if there are RVs).</li>
-<li><code>photometry.png</code> : (light-curve fit) the light curve of every segment with the model.</li>
-<li><code>output_ttv_mcmc/</code> or <code>output_photodyn_mcmc/</code> : the MCMC (see <em>MCMC</em>).</li>
+<li><code>photometry.png</code>, <code>photometry.pdf</code> : (light-curve fit) all transits folded with the model, and every transit separately (see <em>How the light-curve fit works</em>).</li>
+<li><code>output_ttv_mcmc/</code> or <code>output_photodyn_mcmc/</code> : the MCMC (see <em>MCMC</em>), with <code>chain_diagnostics.txt</code> and <code>.pdf</code> after running <code>chain_diagnostics.py</code>.</li>
+<li><code>&lt;output folder&gt;/dynamics/</code> : the long-term dynamics (see <em>Long-term dynamics</em>).</li>
 <li><code>perturber_search/</code> : the ranking (<code>perturber_search.md</code>), the O-C periodogram (<code>oc_periodogram.png</code>) and the start file of the best candidate (<code>best_start.json</code>).</li>
 </ul>
 <img alt="No description has been provided for this image" src="./help_figures/PhotoDyn_fit.png"/>
@@ -8185,6 +8542,210 @@ a.anchor-link {
 </div>
 </div>
 </div>
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=212be207">
+<div class="jp-Cell-inputWrapper" tabindex="0">
+<div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
+</div>
+<div class="jp-InputArea jp-Cell-inputArea"><div class="jp-InputPrompt jp-InputArea-prompt">
+</div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
+<h2 id="Worked-example-:-Kepler-88">Worked example : Kepler-88<a class="anchor-link" href="#Worked-example-:-Kepler-88">¶</a></h2><p>Kepler-88 (KOI-142) is a classic TTV system [12, 13]. Planet b (P = 10.95 d, about 3.4 Earth radii) transits and shows TTVs with a half-amplitude of about 13 hours, caused by the non-transiting giant planet c, which orbits just wide of the 2:1 resonance (P = 22.26 d). A third planet, d (P about 1400 d, about 3 Jupiter masses, e = 0.41), was found with radial velocities [13]. This example goes through the whole module with real data: a mid-time fit, the RVs, the MCMC, the light-curve fit, the long-term dynamics and a blind perturber search. The results are compared with the published analysis of Weiss et al. 2020 [13], which combined the Kepler photometry, RVs and a photodynamical model.</p>
+<h3 id="Data-and-set-up">Data and set-up<a class="anchor-link" href="#Data-and-set-up">¶</a></h3><ul>
+<li><strong>Light curves and mid-times.</strong> The Kepler short-cadence (60 s) light curves, downloaded in STEP 1. Kepler delivers short cadence per month, so up to three files form one quarter (<em>segment</em>); 14 quarters have short-cadence data. The transits of b were fitted in STEP 3; 40 mid-times are used.</li>
+<li><strong>Star.</strong> <em>From NASA Exoplanet Archive...</em> with the name Kepler-88 (the archive lists the host as KOI-142): M* = 0.990 +- 0.023 Msun, R* = 0.897 +- 0.016 Rsun (Weiss et al. 2020).</li>
+<li><strong>Planets.</strong> b transiting (mid-time file, mass range 0.5-50 Mearth); c non-transiting (P = 22.26 d, 0.003-5 Mjup, cos i = 0.25); for the fits with RVs also d non-transiting (P = 1403 d, 0.1-10 Mjup), with the period range of d widened to 1350-1460 d under <em>Prior ranges</em>.</li>
+<li><strong>RVs.</strong> The 44 HIRES and 11 SOPHIE velocities of table 1 of Weiss et al. 2020, written in the RV-file format (time, RV, error, instrument). The two instruments get their own offset and jitter.</li>
+<li><strong>Light-curve settings.</strong> Gaussian process on, rotation period range 20-45 d (the rotation period of the star is about 31 d), window +-12 h around the transits: 58 471 of 643 900 points.</li>
+</ul>
+<h3 id="1.-Mid-times-only-(b-and-c)">1. Mid-times only (b and c)<a class="anchor-link" href="#1.-Mid-times-only-(b-and-c)">¶</a></h3><p><em>Prefit + ML</em> in the mode <em>Mid-transit times</em> finds the known solution: c just wide of the 2:1 resonance, with a mass of 0.69 Mjup. The mass of b, however, is poorly determined (ML 4.7 Mearth; MCMC 3.1 +1.9/-1.4 Mearth): b's own mass shows only through the TTVs that it causes in c, and c does not transit. This is the main limitation of a mid-time fit of a system with one transiting planet.</p>
+<h3 id="2.-Mid-times-+-RVs-(b,-c-and-d)">2. Mid-times + RVs (b, c and d)<a class="anchor-link" href="#2.-Mid-times-+-RVs-(b,-c-and-d)">¶</a></h3><p>With the RVs, planet d must be added: its RV signal (about 60 m/s) is larger than that of c. The first global search with the new planet ended in a wrong solution (the masses of b and c swapped, m_b about 195 Mearth). Two changes solved it: the mass range of b was limited to at most 50 Mearth (a Neptune-size planet), and the mid-time solution of step 1 was used as <em>Start file</em> with <strong>Seed a new global search with it</strong> ticked. The search then kept that solution in its population; polishing gave a total of 80.6 (rms of the mid-times 1.4 min), far ahead of the next solution (6532). The ML fit reached ln p = 24.83.</p>
+<p><strong>MCMC.</strong> 104 walkers (4 x 26 parameters), three runs (3000, 3000 and 9000 steps, <em>Continue</em> ticked): 15 000 steps, about 2 hours in all. The acceptance fell to about 0.01 and tau kept growing with the length of the chain, so the formal criterion (50 tau) was not reached. <code>chain_diagnostics.py</code> showed why: the posterior is a narrow, curved ridge (section <em>MCMC</em>). The chain is nevertheless stable: the medians of the two halves after burn-in differ by at most 0.20 sigma, and the medians after 3000, 6000 and 15 000 steps agree. The widths still grew slightly (up to 17 % between the halves for the eccentricity of c, and for the mass of b), so the uncertainties of these parameters may be 10-20 % too small.</p>
+<img alt="No description has been provided for this image" src="./help_figures/Kepler88_ttv_oc.png"/>
+<p><em><code>ttv_oc.png</code> of the mid-time + RV fit: the O-C of b (dots) and the model (line). The Kepler mid-times cover BTJD -1806 to about -590; the model continues to the last RV.</em></p>
+<img alt="No description has been provided for this image" src="./help_figures/Kepler88_corner.png"/>
+<p><em><code>corner.png</code> of this MCMC: the main parameters in pairs. Note the strong correlations between log_q_b, P_c and log_q_c, and between the eccentricity components of b and c; the impact parameter b_b fills its whole range (the mid-times do not determine it).</em></p>
+<h3 id="3.-Light-curves-+-RVs">3. Light curves + RVs<a class="anchor-link" href="#3.-Light-curves-+-RVs">¶</a></h3><p>The mode <em>Light curves</em>, <em>Use the last mid-time fit</em> as start file (without seeding), 1000 ML iterations per step: 127 parameters, about 4 hours on 8 processes (see <em>How the light-curve fit works</em>). The fit reached ln p = -52086.1, of which -190.0 comes from the RVs (the same as in the mid-time + RV fit: the light curves and the RVs agree). The last restart still gained 20 in ln p, so this is close to, but not exactly at, the maximum.</p>
+<img alt="No description has been provided for this image" src="./help_figures/Kepler88_photometry.png"/>
+<p><em><code>photometry.png</code>: the 44 transits of b with data, folded on the transit times of the model (with the 13-hour TTVs removed this way), in 10-minute bins. The residuals stay within about 0.05 ppt.</em></p>
+<img alt="No description has been provided for this image" src="./help_figures/Kepler88_photometry_page.png"/>
+<p><em>A page of <code>photometry.pdf</code>: the six transits of segment 11, each at its own time, with the rms of its residuals.</em></p>
+<img alt="No description has been provided for this image" src="./help_figures/Kepler88_rv.png"/>
+<p><em><code>rv.png</code>: the RVs with the N-body model: the 22-day signal of c on top of the eccentric 1400-day orbit of d.</em></p>
+<p><strong>MCMC in the cloud.</strong> The MCMC of this fit was run on Kaggle (section <em>Running the MCMC in the cloud</em>), starting from the ML fit: 508 walkers, initial positions from the Laplace approximation (94 parameters in the joint Gaussian; 33 weakly constrained parameters, mostly of the Gaussian processes, spread separately over their range). Two sessions of about 11.5 hours, the second continuing the chain of the first, gave 54 222 steps (1.7 s per step; one step in 21 stored; the chain file is 1.4 GB). The results were brought back with <em>Import cloud results...</em> and checked with <code>chain_diagnostics.py</code>:</p>
+<ul>
+<li>burn-in 15 939 steps; 10 160 samples were kept, about 3 700 of them independent;</li>
+<li>the autocorrelation time grew in proportion to the length of the chain (tau_max 1409, 2723, 4115 and 5315 steps after 13 500, 27 100, 40 700 and 54 200 steps), so N/tau stayed at about 10: the chain has <strong>not converged formally</strong>, and the true tau is longer than any of these estimates;</li>
+<li>the fraction of walkers that moved between two stored steps fell from 0.69 to 0.055, and 69 of the 508 walkers were stuck or lay more than 10 below the median ln p (the curved ridge of b and c, as in the mid-time + RV fit);</li>
+<li>the slowest parameters were the damping parameters ln_Q0 of the Gaussian processes of segments 15, 13, 5 and 11 (tau about 5200-5300 steps), followed by cos i_c and P_c. Only three GP parameters drifted by more than 0.3 sigma between the two halves after the burn-in (s15_ln_Q0 -0.32, s13_ln_Q0 -0.29, s11_ln_Q0 -0.28); for the planets and the star the medians of the two halves agree within 0.16 sigma and the widths within a ratio 0.95-1.10.</li>
+</ul>
+<p>The parameters of the planets are therefore stable and usable, but their uncertainties carry the caveat of a chain that has not formally converged. More steps are not the answer: 50 tau would need about 265 000 steps, about nine more sessions.</p>
+<img alt="No description has been provided for this image" src="./help_figures/Kepler88_lc_mcmc_convergence.png"/>
+<p><em>Convergence of the light-curve MCMC (from <code>chain_diagnostics.txt</code>). (a) The estimated autocorrelation time grows in proportion to the number of steps and stays near N/10, far above the N/50 that the formal criterion requires. (b) The fraction of walkers that moved between two stored steps (21 steps apart) per block of about 3600 steps: after the burn-in the walkers move ever more slowly.</em></p>
+<p><strong>Simplifying the noise model.</strong> Most of the 127 parameters belong to the noise model, not to the planets: each of the 14 segments has its own Gaussian process (sigma, rotation period, Q0, dQ, mixing fraction f), jitter and offset F0, 98 parameters in all. Many of them are hardly constrained by the data: every ln_dQ fills its whole range (about +-6.5), and most ln_Q0 nearly so. These are exactly the slowest parameters. A simpler GP model would make the chain converge much faster, for example:</p>
+<ul>
+<li>fix dQ (and Q0) of the rotation kernel instead of fitting them per segment;</li>
+<li>use one set of GP parameters (amplitude, rotation period, Q0) for all segments, with only the jitter and F0 per segment: about 30 noise parameters instead of 98;</li>
+<li>switch the GP off for segments in which its amplitude is negligible, or use a narrower window around the transits.</li>
+</ul>
+<p>The planetary parameters barely depend on these choices (the transits are short compared with the rotation period of the star, about 31 d), so the simplification costs little and should be tried first when an MCMC with light curves does not converge.</p>
+<h3 id="Results">Results<a class="anchor-link" href="#Results">¶</a></h3><table>
+<thead>
+<tr>
+<th></th>
+<th>mid-times + RVs (MCMC)</th>
+<th>light curves + RVs (ML)</th>
+<th>light curves + RVs (MCMC)</th>
+<th>Weiss et al. 2020 [13]</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>mass of b</td>
+<td>10.8 +3.6/-3.0 Mearth</td>
+<td>12.9 Mearth</td>
+<td>11.3 +2.1/-1.6 Mearth</td>
+<td>9.5 +- 1.2 Mearth</td>
+</tr>
+<tr>
+<td>radius of b</td>
+<td></td>
+<td>3.38 Rearth</td>
+<td>3.33 +0.05/-0.04 Rearth</td>
+<td>3.44 +- 0.08 Rearth</td>
+</tr>
+<tr>
+<td>Rp/R* of b</td>
+<td></td>
+<td>0.0349</td>
+<td>0.0348 +- 0.0002</td>
+<td>0.0352 +- 0.0002</td>
+</tr>
+<tr>
+<td>impact parameter of b</td>
+<td>not determined</td>
+<td>0.29</td>
+<td>0.22 +- 0.06</td>
+<td></td>
+</tr>
+<tr>
+<td>mass of c</td>
+<td>0.672 +0.016/-0.018 Mjup = 213 Mearth</td>
+<td>0.675 Mjup = 215 Mearth</td>
+<td>0.681 +0.015/-0.014 Mjup = 216 Mearth</td>
+<td>214.0 +- 5.3 Mearth</td>
+</tr>
+<tr>
+<td>mass of d</td>
+<td>3.09 +- 0.13 Mjup</td>
+<td>3.07 Mjup</td>
+<td>3.09 +- 0.13 Mjup</td>
+<td>M sin i = 3.05 +- 0.16 Mjup</td>
+</tr>
+<tr>
+<td>period of d</td>
+<td>1408 +- 13 d</td>
+<td>1407 d</td>
+<td>1405 +- 12 d</td>
+<td>1403 +- 14 d</td>
+</tr>
+<tr>
+<td>eccentricity of d</td>
+<td>0.41 +- 0.03</td>
+<td>0.40</td>
+<td>0.41 +- 0.03</td>
+<td>0.41 +- 0.03</td>
+</tr>
+<tr>
+<td>radius of the star</td>
+<td>(prior 0.897 +- 0.016 Rsun)</td>
+<td>0.887 Rsun</td>
+<td>0.879 +0.011/-0.010 Rsun</td>
+<td>0.897 +- 0.016 Rsun</td>
+</tr>
+<tr>
+<td>RV jitter HIRES</td>
+<td>6.6 +1.0/-0.8 m/s</td>
+<td></td>
+<td>6.7 +0.9/-0.8 m/s</td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>The masses of c and d, and the orbit of d, agree with Weiss et al. 2020 within 1 sigma. The mass of b agrees too (within 1 sigma of the combined uncertainties). From mid-times + RVs its uncertainty is about 2.5 times larger than the published one; the light curves reduce it by almost half, to about 16 %, still somewhat larger than in Weiss et al. 2020. A likely reason (not tested here) is that this example uses only the 40 transits with short-cadence data, while the published analysis used the whole Kepler light curve. The light curves also fix the impact parameter of b and pull the stellar radius about 1 sigma below its prior (the transit shape constrains the density of the star); with the smaller star the radius of b (3.33 Rearth) is about 1.2 sigma below the published value, while Rp/R* agrees. (The masses of d are true masses: in the fit the orbit of d is nearly edge-on, i = 84 +4/-5 deg, so they are practically equal to M sin i.)</p>
+<img alt="No description has been provided for this image" src="./help_figures/Kepler88_lc_mcmc_corner.png"/>
+<p><em>The physical parameters of the light-curve + RV MCMC (derived from the 10 160 samples of <code>chain.npy</code>): masses, radius and impact parameter of b, masses of c and d, eccentricity of d and the radius of the star. Blue: median and 68 % interval; contours at 39 % and 86 %. Orange: Weiss et al. 2020 (m sin i for d). Note the correlation of R_b, b_b and R*: the transit shape fixes the density of the star, not its radius.</em></p>
+<h3 id="4.-Long-term-dynamics">4. Long-term dynamics<a class="anchor-link" href="#4.-Long-term-dynamics">¶</a></h3><p><em>Long-term dynamics</em> on <code>output_photodyn</code>, 20 000 years: the integration reproduces the TTVFast transit times to 0.23 min; the system is <strong>stable</strong> and <strong>regular</strong> (MEGNO <y> = 2.000). The period ratio of b and c (osculating 2.037) is 1.8 % wide of 2:1, and both resonant angles 2 lambda_c - lambda_b - varpi_b and 2 lambda_c - lambda_b - varpi_c <strong>circulate</strong>: b and c are near, not in, the 2:1 resonance. The eccentricity of b oscillates between 0.006 and 0.105, and its inclination relative to the invariable plane between 2.0 and 8.7 degrees. The mid-time + RV solution gives the same picture.</y></p>
+<img alt="No description has been provided for this image" src="./help_figures/Kepler88_dynamics.png"/>
+<p><em><code>dynamics.png</code>: a, e and MEGNO over 20 000 years; below, the angles over the first 50 years. The resonant angles circulate with a period of about 2 years (the super-period of the TTVs, about 1.9 yr).</em></p>
+<h3 id="5.-Perturber-search:-finding-c-blind">5. Perturber search: finding c blind<a class="anchor-link" href="#5.-Perturber-search:-finding-c-blind">¶</a></h3><p>As a test of the perturber search, planet c was "forgotten": the same 40 mid-times of b, planet c non-transiting <strong>without a period</strong> and with <em>Search P</em> ticked (0.003-5 Mjup), no planet d, no RVs, mode <em>Thorough</em> on 8 processes, in a separate work folder. The whole search took about 70 minutes.</p>
+<ul>
+<li><strong>Periodogram.</strong> The O-C of b gives a super-period S = 611 d. (With the periods of the final fit one expects about 680 d; the data cover 1227 d, less than two cycles, so S is only roughly determined. Each candidate therefore gets a window of periods.) The true period of c, 22.266 d, lies in the window of candidate <em>2:1 outer wide</em> (21.90-22.72 d).</li>
+<li><strong>Screening</strong> (24 candidates x 3 short fits, 16 minutes): <em>2:1 outer wide</em> came first with a total of 153, far ahead of <em>2:1 inner narrow</em> (1304) and <em>3:2 outer wide</em> (4264). Its mirror solution <em>2:1 outer narrow</em> (21.5 d) reached only 17 990.</li>
+<li><strong>Orientation grid</strong> for the best three (40 orientations x 2 short fits each, then a fit with free orientation). For the winner the grid gave the best totals at i_mut = 4.5 deg, psi = -180 deg (8.8) and i_mut = 7.5 deg, psi = 0 (12.2): c is tilted in inclination relative to b. Grid points marked '-' have no solution because c would transit there: this is the case for psi = +-90 deg at every i_mut (the inclination of c then stays close to that of b) and for most directions at i_mut = 1.5 deg. The fit with free orientation ended at a total of 8.7. The other two candidates stayed far behind (547 and 1201), and both ran to the edge of the allowed mutual inclination (15 deg), a sign of a wrong period compensated by an extreme orbit.</li>
+<li><strong>ML fit of the winner</strong> (<code>perturber_search/ml/</code>): ln p = 213.32, the same as the mid-time fit with c given (213.25 in step 1).</li>
+</ul>
+<table>
+<thead>
+<tr>
+<th></th>
+<th>perturber search (blind)</th>
+<th>mid-time fit, c given (step 1)</th>
+<th>Weiss et al. 2020</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>period of c (osculating)</td>
+<td>22.263 d</td>
+<td></td>
+<td>P = 22.2649 +- 0.0007 d</td>
+</tr>
+<tr>
+<td>mass of c</td>
+<td>0.684 Mjup = 217 Mearth</td>
+<td>0.69 Mjup</td>
+<td>214.0 +- 5.3 Mearth</td>
+</tr>
+<tr>
+<td>eccentricity of c</td>
+<td>0.056</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>mutual inclination b-c</td>
+<td>3.6 deg</td>
+<td></td>
+<td></td>
+</tr>
+<tr>
+<td>mass of b</td>
+<td>6.9 Mearth (poorly determined)</td>
+<td>4.7 Mearth</td>
+<td>9.5 +- 1.2 Mearth</td>
+</tr>
+<tr>
+<td>rms of the mid-times</td>
+<td>1.37 min</td>
+<td></td>
+<td></td>
+</tr>
+</tbody>
+</table>
+<p>The search recovers c without any prior knowledge of its period: period and mass agree with the published values, and the second-best candidate is worse by more than 500 in the prefit total. As in step 1, the mid-times alone do not determine the mass of b.</p>
+<h3 id="Lessons-from-this-example">Lessons from this example<a class="anchor-link" href="#Lessons-from-this-example">¶</a></h3><ul>
+<li>Look the star up under its other names: Kepler-88 is KOI-142 in the NASA Exoplanet Archive.</li>
+<li>Kepler short cadence comes per month: the files of one quarter form one segment. Do not combine two cadences of the same quarter.</li>
+<li>When a planet is added (here d, for the RVs), a new global search may end in a wrong solution. Limit the mass ranges to physically sensible values and seed the search with the earlier solution.</li>
+<li>A mid-time fit of a single transiting planet determines its perturber well, but its own mass poorly: RVs or the light curves are needed.</li>
+<li>Near a resonance the MCMC can be slow (acceptance about 0.01). Run long chains, use the stability check and <code>chain_diagnostics.py</code>, and report when the formal criterion was not reached.</li>
+<li>The perturber search found c blind, with a clear margin over the alternatives (resonance on the other side, other resonances, inner perturbers).</li>
+<li>A light-curve MCMC with 127 parameters is a job for the cloud: two Kaggle sessions gave 54 200 steps, about four times more than a laptop in the same time. Even so the chain did not converge formally; its slowest parameters belonged to the noise model. Simplify the Gaussian processes before running longer chains.</li>
+<li>Osculating elements depend on the epoch: the osculating period of b at t_start is 10.933 d, its mean period 10.953 d.</li>
+</ul>
+</div>
+</div>
+</div>
+</div>
 <div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=b45006f7">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
@@ -8195,8 +8756,10 @@ a.anchor-link {
 <ul>
 <li><strong>The orientation of the orbit of a non-transiting perturber is only partly determined.</strong> The <em>Thorough</em> search finds the mutual inclination, but not on which side the orbit is tilted (mirror solutions fit equally well). The mass found is reliable in the tested example; check it against RV estimates for real systems.</li>
 <li>The <em>Thorough</em> search assumes by default a mutual inclination of at most 15 degrees (compact systems are nearly flat). For a perturber that may be more strongly tilted, raise the limit under <em>Prior ranges</em> (longer run time).</li>
-<li>The MCMC gives reliable uncertainties only when its chain has converged; the mirror solutions of a non-transiting perturber (see above) are not both visited.</li>
+<li>The MCMC gives reliable uncertainties only when its chain has converged; the mirror solutions of a non-transiting perturber (see above) are not both visited. Near a resonance the posterior can be a narrow, curved ridge on which the sampler moves slowly (acceptance about 0.01 for Kepler-88): chains of 10 000 or more steps are then needed, and the formal convergence criterion may not be reached. Use the stability check (<em>MCMC</em>).</li>
+<li><strong>In the light-curve mode most parameters belong to the noise model</strong> (a Gaussian process, jitter and offset per segment: 98 of the 127 parameters for Kepler-88). Many of them are barely constrained, and they make the MCMC slow; see <em>Simplifying the noise model</em> in the Kepler-88 example.</li>
 <li>The perturber search always uses the mid-times (it would be far too slow on light curves).</li>
+<li><strong>A mid-time fit determines the mass of a transiting planet poorly when its perturber does not transit</strong>: that mass shows only through the TTVs it causes in the perturber, which are not observed. In Kepler-88 the mid-times fix the mass of the non-transiting planet c to about 2 %, but leave the mass of b uncertain by a factor of a few; with the RVs it is known to about 30 % (see <em>Worked example : Kepler-88</em>). The light-curve fit (transit shape, duration variations) adds information.</li>
 <li>Computations are long: a <em>Quick</em> perturber search takes about an hour on 8 cores, a <em>Thorough</em> one about 2.5 hours, and longer with more data, more planets or fewer cores.</li>
 </ul>
 <p>Always check whether a result is plausible: compare the masses with RV estimates, look at the O-C figure, and be careful with solutions with high eccentricities.</p>
@@ -8214,6 +8777,15 @@ a.anchor-link {
 <p>[2] Lithwick Y., Xie J., Wu Y., 2012, ApJ 761, 122 : TTVs near mean-motion resonances, super-period</p>
 <p>[3] photodyn : <a href="https://github.com/svaverbe/photodyn2p">https://github.com/svaverbe/photodyn2p</a> (DOI 10.5281/zenodo.23921757); user manual photodyn2p_manual.pdf</p>
 <p>[4] Foreman-Mackey D., Hogg D. W., Lang D., Goodman J., 2013, PASP 125, 306 : emcee, the MCMC hammer</p>
+<p>[5] Tayar J., Claytor Z. R., Huber D., van Saders J., 2022, ApJ 927, 31 : realistic uncertainties on the fundamental properties of host stars</p>
+<p>[6] Kreidberg L., 2015, PASP 127, 1161 : batman, transit light curves</p>
+<p>[7] Kipping D. M., 2013, MNRAS 435, 2152 : uninformative sampling of quadratic limb-darkening coefficients (q1, q2)</p>
+<p>[8] Foreman-Mackey D., Agol E., Ambikasaran S., Angus R., 2017, AJ 154, 220 : celerite, fast Gaussian processes</p>
+<p>[9] Rein H., Liu S.-F., 2012, A&amp;A 537, A128 : REBOUND, an N-body code</p>
+<p>[10] Rein H., Tamayo D., 2015, MNRAS 452, 376 : WHFast, a fast and unbiased symplectic integrator</p>
+<p>[11] Cincotta P. M., Simó C., 2000, A&amp;AS 147, 205 : MEGNO, a chaos indicator</p>
+<p>[12] Nesvorny D., Kipping D., Terrell D., et al., 2013, ApJ 777, 3 : KOI-142, the king of transit variations, a pair of planets near the 2:1 resonance</p>
+<p>[13] Weiss L. M., Fabrycky D. C., Agol E., et al., 2020, AJ 159, 242 : the discovery of the long-period, eccentric planet Kepler-88 d and system characterization with radial velocities and photodynamical analysis</p>
 </div>
 </div>
 </div>
@@ -8226,7 +8798,10 @@ a.anchor-link {
 </div><div class="jp-RenderedHTMLCommon jp-RenderedMarkdown jp-MarkdownOutput" data-mime-type="text/markdown">
 <h2 id="For-the-Future">For the Future<a class="anchor-link" href="#For-the-Future">¶</a></h2><ul>
 <li>A faster <em>Thorough</em> search (fewer orientations where the data allow it).</li>
-<li>Test on known systems, e.g. Kepler-88 (one transiting planet, one non-transiting perturber).</li>
+<li>Several independent MCMC chains at the same time (e.g. in parallel cloud sessions), combined afterwards: faster, and a stronger convergence test.</li>
+<li>A parametrisation that straightens the curved ridge of near-resonant systems (for example the mass instead of its logarithm, which in a test made the sampler about 1.5 times faster for Kepler-88).</li>
+<li><strong>Nested sampling</strong> (UltraNest or dynesty) as an alternative to the MCMC. A nested sampler explores several separate solutions at once (for example the mirror solutions of a non-transiting perturber, or the different resonances found by the perturber search) and computes the Bayesian evidence, so that models can be compared directly: two planets against three, or a perturber at the 2:1 resonance against one at 3:2.</li>
+<li>A simpler noise model for the light-curve mode: Gaussian-process parameters shared by all segments, or fixed, as an option in the window.</li>
 </ul>
 </div>
 </div>

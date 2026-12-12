@@ -12,7 +12,9 @@ this window (photodyn folder) and remembered with QSettings.
 """
 import json
 import os
+import re
 import sys
+import time
 
 from PySide6.QtCore import QProcess, QSettings, Qt, QTimer
 from PySide6.QtGui import QPixmap
@@ -239,6 +241,11 @@ class PhotoDyn(QWidget):
         self.rstar, self.rstar_s = self._dbl(1.0, 0.05, 200, 3), self._dbl(0.03, 0.0, 20, 3)
         f.addRow("M* [Msun]  (mean, sigma)", self._row(self.mstar, self.mstar_s))
         f.addRow("R* [Rsun]  (mean, sigma)", self._row(self.rstar, self.rstar_s))
+        arc = QPushButton("From NASA Exoplanet Archive...")
+        arc.setToolTip("Look up the host star's mass and radius (all published references) in the NASA Exoplanet "
+                       "Archive by the System name, and choose one to fill in the priors. Needs internet.")
+        arc.clicked.connect(self.fetch_star)
+        f.addRow("Star priors", arc)
         sv, ld = QPushButton("Save settings..."), QPushButton("Load settings...")
         sv.setToolTip("Save everything on this window (planets, files, settings, prior ranges) to a file. It is also "
                       f"saved automatically as {STATE_FILE} in the work folder whenever the configuration is written.")
@@ -294,11 +301,23 @@ class PhotoDyn(QWidget):
         self.dilution = QComboBox()
         self.dilution.addItems(["fixed", "free"])
         lf.addRow("Dilution", self.dilution)
+        self.lc_window = self._dbl(12.0, 0.0, 240.0, 1)
+        self.lc_window.setToolTip("Only the light-curve points within this many hours of a measured mid-time (the "
+                                  "mid-time XML files) are fitted; 0 = the whole light curve. Long, dense light curves "
+                                  "(Kepler 60 s, TESS 20 s) make every evaluation slow; a window of 2-3 transit "
+                                  "durations keeps the transit and enough baseline.")
+        lf.addRow("Window around transits [h] (0 = all)", self.lc_window)
         lv.addLayout(lf)
         f.addRow(self.lc_box)
         self.start = QLineEdit()
         self.start.setPlaceholderText("optional: start.json of an earlier fit (skips the global search)")
         f.addRow("Start file", self._browse_row(self.start, "Start file", "JSON (*.json)"))
+        self.start_seed = QCheckBox("Seed a new global search with it (instead of skipping the search)")
+        self.start_seed.setToolTip("Unticked: the fit starts from the start file and the prefit is skipped.\n"
+                                   "Ticked: the prefit runs, with the start file as one member of its population. Use "
+                                   "this after adding a planet (e.g. an outer planet seen in the RVs): the known "
+                                   "planets start from their earlier solution, and the search finds the new one.")
+        f.addRow("", self.start_seed)
         use = QPushButton("Use the last mid-time fit")
         use.clicked.connect(self.use_last_ttv)
         f.addRow("", use)
@@ -315,6 +334,13 @@ class PhotoDyn(QWidget):
         f.addRow("Mid-time error floor [min]", self.floor)
         self.gens = QSpinBox(); self.gens.setRange(10, 5000); self.gens.setValue(200)
         f.addRow("Prefit generations", self.gens)
+        self.ml_iter = QSpinBox(); self.ml_iter.setRange(50, 20000); self.ml_iter.setValue(400); self.ml_iter.setSingleStep(100)
+        self.ml_restarts = QSpinBox(); self.ml_restarts.setRange(0, 20); self.ml_restarts.setValue(3)
+        self.ml_iter.setToolTip("Maximum number of iterations of each step of the maximum-likelihood fit (step 2 and each "
+                                "restart). Light-curve fits with many parameters may need 1000-2000.")
+        self.ml_restarts.setToolTip("Maximum number of restarts after step 2 (each with a more accurate gradient). The "
+                                    "restarts stop earlier when ln p improves by less than 0.05.")
+        f.addRow("ML iterations per step, restarts", self._row(self.ml_iter, self.ml_restarts))
         self.nproc = QSpinBox(); self.nproc.setRange(1, 128); self.nproc.setValue(max(1, (os.cpu_count() or 2) - 1))
         f.addRow("Processes", self.nproc)
         self.search_mode = QComboBox()
@@ -355,6 +381,43 @@ class PhotoDyn(QWidget):
                      "perturber search), or from the start file above if there is none.")
         lab.setWordWrap(True)
         f.addRow(lab)
+        exp_btn = QPushButton("Export for cloud (Kaggle)...")
+        exp_btn.setToolTip("Pack this MCMC run (with the settings above, the data and the chain to continue) into one "
+                           "zip with a runner and a Kaggle notebook, to run it in the cloud. See the help page.")
+        exp_btn.clicked.connect(self.export_cloud)
+        imp_btn = QPushButton("Import cloud results...")
+        imp_btn.setToolTip("Put the results zip of a cloud run (results_output_..._mcmc.zip) into the work folder.")
+        imp_btn.clicked.connect(self.import_cloud)
+        f.addRow(self._row(exp_btn, imp_btn))
+        left.addWidget(g)
+
+        g = QGroupBox("Long-term dynamics (stability, chaos, resonant angles)")
+        f = QFormLayout(g)
+        self.dyn_src = QComboBox()
+        self.dyn_src.setToolTip("Fit result to integrate: an output folder with start.json (the best fit). An MCMC "
+                                "folder also allows posterior samples.")
+        ref = QPushButton("Refresh")
+        ref.clicked.connect(self.refresh_dyn_sources)
+        f.addRow("Solution", self._row(self.dyn_src, ref))
+        self.dyn_years = QSpinBox(); self.dyn_years.setRange(100, 10_000_000); self.dyn_years.setSingleStep(10000)
+        self.dyn_years.setValue(10000); self.dyn_years.setSuffix(" yr")
+        self.dyn_years.setToolTip("Length of the integration (WHFast). About 1 s CPU per 300-1000 yr for three "
+                                  "planets; slow secular angles need 10^4 yr or more.")
+        f.addRow("Integration", self.dyn_years)
+        self.dyn_samples = QSpinBox(); self.dyn_samples.setRange(0, 1000); self.dyn_samples.setValue(0)
+        self.dyn_samples.setSpecialValueText("none (only the best fit)")
+        self.dyn_samples.setToolTip("Also integrate this many random samples of the MCMC posterior (needs an MCMC "
+                                    "folder); gives the fraction that is stable, regular and librating.")
+        f.addRow("Posterior samples", self.dyn_samples)
+        lab = QLabel("Integrates the solution with REBOUND (WHFast) and gives: stability, the MEGNO chaos indicator "
+                     "(2 = regular), and for pairs near a mean-motion resonance the resonant angles (libration or "
+                     "circulation), plus the secular angles. Needs: pip install rebound.")
+        lab.setWordWrap(True)
+        f.addRow(lab)
+        dyn_btn = QPushButton("Long-term dynamics")
+        dyn_btn.clicked.connect(self.run_dynamics)
+        f.addRow(dyn_btn)
+        self.dyn_btn = dyn_btn
         left.addWidget(g)
 
         b = QHBoxLayout()
@@ -366,6 +429,7 @@ class PhotoDyn(QWidget):
             btn.clicked.connect(slot)
             b.addWidget(btn)
             self.buttons.append(btn)
+        self.buttons.append(self.dyn_btn)
         self.stop_btn = QPushButton("Stop")
         self.stop_btn.setEnabled(False)
         self.stop_btn.clicked.connect(self.stop)
@@ -401,6 +465,74 @@ class PhotoDyn(QWidget):
         sp.setSizes([800, 450])
         lay = QVBoxLayout(self)
         lay.addWidget(sp)
+        self.restore_last_state()
+
+    def fetch_star(self):
+        """Fill the M* and R* priors from the NASA Exoplanet Archive (the user chooses the reference)."""
+        name = self.name.text().strip()
+        if not name or name == "New system":
+            QMessageBox.information(self, "Photodynamics", "Type the host star's name in System name first "
+                                    "(as the archive spells it, e.g. Kepler-88).")
+            return
+        QApplication.setOverrideCursor(Qt.WaitCursor)
+        try:
+            host, rows = A.fetch_star_rows(name)
+        except Exception as err:
+            QApplication.restoreOverrideCursor()
+            QMessageBox.warning(self, "Photodynamics", str(err))
+            return
+        QApplication.restoreOverrideCursor()
+
+        def fmt(v, e):
+            if v != v:
+                return "-"
+            return f"{v:.3f} +- {e:.3f}" if e == e else f"{v:.3f} (no error)"
+
+        dlg = QDialog(self)
+        dlg.setWindowTitle(f"{host}: stellar mass and radius")
+        lay = QVBoxLayout(dlg)
+        lay.addWidget(QLabel(f"NASA Exoplanet Archive, Planetary Systems table, host {host}. Choose a reference; "
+                             "the default parameter set of the archive is marked with *. sigma = mean of the upper "
+                             "and lower error.", wordWrap=True))
+        t = QTableWidget(len(rows), 3)
+        t.setHorizontalHeaderLabels(["Reference", "M* [Msun]", "R* [Rsun]"])
+        for i, r in enumerate(rows):
+            for j, txt in enumerate([("* " if r["default"] else "") + r["ref"],
+                                     fmt(r["mstar"], r["mstar_sig"]), fmt(r["rstar"], r["rstar_sig"])]):
+                it = QTableWidgetItem(txt)
+                it.setFlags(it.flags() & ~Qt.ItemIsEditable)
+                t.setItem(i, j, it)
+        t.horizontalHeader().setSectionResizeMode(0, QHeaderView.Stretch)
+        t.setSelectionBehavior(QTableWidget.SelectRows)
+        t.setSelectionMode(QTableWidget.SingleSelection)
+        t.selectRow(0)
+        t.doubleClicked.connect(dlg.accept)
+        lay.addWidget(t)
+        bb = QDialogButtonBox(QDialogButtonBox.Ok | QDialogButtonBox.Cancel)
+        bb.accepted.connect(dlg.accept)
+        bb.rejected.connect(dlg.reject)
+        lay.addWidget(bb)
+        dlg.resize(700, 320)
+        if dlg.exec() != QDialog.Accepted or t.currentRow() < 0:
+            return
+        r = rows[t.currentRow()]
+        done, missing = [], []
+        for key, val_w, sig_w, label in (("mstar", self.mstar, self.mstar_s, "M*"), ("rstar", self.rstar, self.rstar_s, "R*")):
+            if r[key] == r[key]:
+                val_w.setValue(r[key])
+                if r[key + "_sig"] == r[key + "_sig"] and r[key + "_sig"] > 0:
+                    sig_w.setValue(r[key + "_sig"])
+                    done.append(f"{label} = {r[key]:.3f} +- {r[key + '_sig']:.3f}")
+                else:
+                    done.append(f"{label} = {r[key]:.3f} (no error given; sigma left at {sig_w.value():.3f})")
+            else:
+                missing.append(label)
+        msg = f"From {r['ref']}:\n" + "\n".join(done)
+        if missing:
+            msg += f"\n\n{', '.join(missing)} not given by this reference; left unchanged."
+        msg += ("\n\nNote: published errors are often statistical only. Model-dependent systematics are about "
+                "4 % in radius and 5 % in mass (Tayar et al. 2022); consider a wider sigma.")
+        QMessageBox.information(self, "Photodynamics", msg)
 
     def _dbl(self, val, lo, hi, dec):
         w = QDoubleSpinBox()
@@ -434,7 +566,18 @@ class PhotoDyn(QWidget):
 
     def _default_workdir(self):
         base = getattr(self.ini, "ttvfitterFolder", "") or os.path.expanduser("~")
-        return os.path.join(base, "photodyn")
+        return os.path.abspath(os.path.join(base, "photodyn"))
+
+    def _wd(self):
+        """The work folder as an absolute path. exoplanetpie's folders are relative (./4_TTVFitter), and photodyn
+        runs with the work folder as its current folder, so a relative path would be resolved twice."""
+        t = self.workdir.text().strip()
+        if not t:
+            return ""
+        a = os.path.abspath(os.path.expanduser(t))
+        if a != t:
+            self.workdir.setText(a)
+        return a
 
     # --------------------------------------------------------------------------------------------- planets
     def add_row(self, transiting=True, name="", P=0.0, xml="", unit=None, mlo=None, mhi=None, geo=None, rp=None):
@@ -521,7 +664,7 @@ class PhotoDyn(QWidget):
             self.lc_list.takeItem(self.lc_list.row(it))
 
     def use_last_ttv(self):
-        p = os.path.join(self.workdir.text().strip(), "output_ttv", "start.json")
+        p = os.path.join(self._wd(), "output_ttv", "start.json")
         if os.path.isfile(p):
             self.start.setText(p)
         else:
@@ -564,14 +707,21 @@ class PhotoDyn(QWidget):
             if p["P"] <= 0 and not p.get("search"):
                 QMessageBox.warning(self, "Photodynamics", f"Planet {p['name']}: give a period or tick 'Search P'.")
                 return None
+        st = (start or self.start.text().strip())
+        if st and not os.path.isfile(os.path.abspath(os.path.expanduser(st))):
+            QMessageBox.warning(self, "Photodynamics", f"Start file not found:\n{st}\n\nChoose it with the "
+                                "button next to the field, or clear the field.")
+            return None
         for p in pls:                      # placeholder period for a perturber whose period will be searched
             if p["P"] <= 0:
                 p["P"] = 1.0
         system = dict(name=self.name.text(), star=dict(mstar=[self.mstar.value(), self.mstar_s.value()],
                                                        rstar=[self.rstar.value(), self.rstar_s.value()]),
                       planets=pls, floor_min=self.floor.value(), rv_file=self.rv.text().strip() or None,
-                      rv_jitter=self.rv_jit.value(), search=dict(maxiter=self.gens.value()), mode=mode,
-                      start_json=start or self.start.text().strip() or None, mcmc=mcmc,
+                      rv_jitter=self.rv_jit.value(), search=dict(maxiter=self.gens.value()),
+                      optimize=dict(maxiter=self.ml_iter.value(), restarts=self.ml_restarts.value()), mode=mode,
+                      start_json=start or self.start.text().strip() or None,
+                      start_seed=(not start) and self.start_seed.isChecked(), mcmc=mcmc,
                       ecc_max=self.prior["ecc_max"], b_max=self.prior["b_max"], imut_max=self.prior["imut_max"],
                       bounds=dict(self.prior["bounds"]))
         if mode == "photodyn":
@@ -580,8 +730,8 @@ class PhotoDyn(QWidget):
                 QMessageBox.warning(self, "Photodynamics", "Photodynamical mode: add at least one light curve.")
                 return None
             system.update(lightcurves=lcs, gp=self.lc_gp.isChecked(), dilution=self.dilution.currentText(),
-                          prot_bounds=[self.prot_lo.value(), self.prot_hi.value()])
-        wd = self.workdir.text().strip()
+                          prot_bounds=[self.prot_lo.value(), self.prot_hi.value()], lc_window_h=self.lc_window.value())
+        wd = self._wd()
         try:
             cfg, path = A.build_config(system, wd)
         except Exception as e:
@@ -591,6 +741,8 @@ class PhotoDyn(QWidget):
         self.save_state(quiet=True)
         if not quiet:
             self.log.appendPlainText(f"configuration written: {path}")
+        if cfg.get("photometry_note") and not quiet:
+            self.log.appendPlainText("light curves: " + cfg["photometry_note"])
         return path
 
     def _prior_summary(self):
@@ -614,7 +766,7 @@ class PhotoDyn(QWidget):
             return
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            r = subprocess.run([sys.executable, core, cfg, "--list-params"], cwd=self.workdir.text().strip(),
+            r = subprocess.run([sys.executable, core, cfg, "--list-params"], cwd=self._wd(),
                                capture_output=True, text=True, timeout=300)
         except Exception as e:
             r = None
@@ -650,8 +802,9 @@ class PhotoDyn(QWidget):
         self.files.clear()
         self.preview.clear()
         self.log.appendPlainText(f"\n$ {sys.executable} {' '.join(args)}\n")
+        self._logfile(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')}  {label}\n$ {sys.executable} {' '.join(args)}\n")
         self.proc = QProcess(self)
-        self.proc.setWorkingDirectory(self.workdir.text().strip())
+        self.proc.setWorkingDirectory(self._wd())
         self.proc.setProcessChannelMode(QProcess.MergedChannels)
         self.proc.readyReadStandardOutput.connect(self._read)
         self.proc.finished.connect(self._done)
@@ -706,7 +859,7 @@ class PhotoDyn(QWidget):
     def mcmc_start_file(self, mode):
         """Start file of the MCMC: the most recent fit result of this mode (prefit + ML, or the ML fit of the
         perturber search in mode ttv), else the start file entered above. Returns (path, description)."""
-        wd = self.workdir.text().strip()
+        wd = self._wd()
         cand = [(os.path.join(wd, f"output_{mode}", "start.json"), "the last 'Prefit + ML' / fit")]
         if mode == "ttv":
             cand.append((os.path.join(wd, "perturber_search", "ml", "start.json"), "the ML fit of the perturber search"))
@@ -730,7 +883,7 @@ class PhotoDyn(QWidget):
         if not (cfg and core):
             return
         outdir = f"output_{mode}_mcmc"
-        chain = os.path.join(self.workdir.text().strip(), outdir, "chain.h5")
+        chain = os.path.join(self._wd(), outdir, "chain.h5")
         if os.path.isfile(chain) and not self.mc_continue.isChecked():
             for f in (chain, chain + ".names.json"):
                 if os.path.isfile(f):
@@ -739,6 +892,79 @@ class PhotoDyn(QWidget):
         self.log.appendPlainText(f"MCMC from {what}: {start}")
         self._start([core, cfg, "--mcmc", "--steps", str(self.mc_steps.value()), "--nproc", str(self.nproc.value()),
                      "--outdir", outdir], f"MCMC ({mode})")
+
+    DYN_FOLDERS = ("output_ttv", "output_ttv_mcmc", "output_photodyn", "output_photodyn_mcmc",
+                   os.path.join("perturber_search", "ml"))
+
+    def refresh_dyn_sources(self, keep=None):
+        keep = keep or self.dyn_src.currentText()
+        wd = self._wd()
+        have = [f for f in self.DYN_FOLDERS if os.path.isfile(os.path.join(wd, f, "start.json"))
+                and os.path.isfile(os.path.join(wd, f, "config_used.json"))]
+        have.sort(key=lambda f: -os.path.getmtime(os.path.join(wd, f, "start.json")))
+        self.dyn_src.clear()
+        self.dyn_src.addItems(have)
+        if keep in have:
+            self.dyn_src.setCurrentText(keep)
+
+    def run_dynamics(self):
+        self.refresh_dyn_sources()
+        src = self.dyn_src.currentText()
+        if not src:
+            QMessageBox.information(self, "Photodynamics", "There is no fit result yet (an output folder with "
+                                    "start.json and config_used.json). Run 'Prefit + ML' or an MCMC first.")
+            return
+        core = self._core("photodyn_dynamics.py")
+        if not core:
+            return
+        args = [core, os.path.join(self._wd(), src), "--years", str(self.dyn_years.value()),
+                "--nproc", str(self.nproc.value())]
+        n = self.dyn_samples.value()
+        if n:
+            if not os.path.isfile(os.path.join(self._wd(), src, "chain.npy")):
+                QMessageBox.information(self, "Photodynamics", f"Posterior samples need an MCMC folder with "
+                                        f"chain.npy; {src} has none. Choose an *_mcmc folder or set the samples to 0.")
+                return
+            args += ["--samples", str(n)]
+        self._start(args, f"long-term dynamics of {src}")
+
+    def export_cloud(self):
+        """Pack the MCMC run into a zip for the cloud (Kaggle): see photodyn_cloud.py."""
+        import photodyn_cloud as C
+        mode = self.current_mode()
+        start, what = self.mcmc_start_file(mode)
+        if start is None:
+            QMessageBox.information(self, "Photodynamics", "MCMC: there is no fit result yet for this mode. Run "
+                                    "'Prefit + ML' (or the perturber search) first, or give a start file.")
+            return
+        mc = dict(enabled=True, steps=self.mc_steps.value(), nwalkers=self.mc_walkers.value())
+        cfg, core = self.write_config(quiet=True, mode=mode, start=start, mcmc=mc), self._core("photodyn2p.py")
+        if not (cfg and core):
+            return
+        name = re.sub(r"[^A-Za-z0-9_-]+", "_", self.name.text().strip() or "system")
+        out = os.path.join(self._wd(), "cloud", f"photodyn_{name}_{mode}_{time.strftime('%Y%m%d_%H%M')}.zip")
+        try:
+            rep = C.export_bundle(cfg, core, out, f"output_{mode}_mcmc", continue_chain=self.mc_continue.isChecked())
+        except Exception as e:
+            QMessageBox.warning(self, "Photodynamics", f"Could not make the cloud bundle:\n{e}")
+            return
+        self.log.appendPlainText(f"MCMC from {what}: {start}\n{rep}")
+        QMessageBox.information(self, "Photodynamics", rep + "\n\nThe zip also holds README.txt with the steps on "
+                                "Kaggle.")
+
+    def import_cloud(self):
+        import photodyn_cloud as C
+        p, _ = QFileDialog.getOpenFileName(self, "Results of a cloud run", self._wd() or os.getcwd(),
+                                           "Results (results_*.zip *.zip)", options=QFileDialog.DontUseNativeDialog)
+        if not p:
+            return
+        try:
+            rep = C.import_results(p, self._wd())
+        except Exception as e:
+            QMessageBox.warning(self, "Photodynamics", f"Could not import {p}:\n{e}")
+            return
+        self.log.appendPlainText(rep)
+        self.list_files()
 
     def stop(self):
         """Stop the running computation with its sub-processes: SIGTERM first (photodyn closes its worker pools,
@@ -780,12 +1006,16 @@ class PhotoDyn(QWidget):
                     rstar=[self.rstar.value(), self.rstar_s.value()], planets=rows, mode=self.current_mode(),
                     lightcurves=[self.lc_list.item(i).text() for i in range(self.lc_list.count())],
                     gp=self.lc_gp.isChecked(), prot=[self.prot_lo.value(), self.prot_hi.value()],
-                    dilution=self.dilution.currentText(), start=self.start.text(), rv=self.rv.text(),
+                    dilution=self.dilution.currentText(), lc_window_h=self.lc_window.value(),
+                    start=self.start.text(), start_seed=self.start_seed.isChecked(), rv=self.rv.text(),
                     rv_jitter=self.rv_jit.value(), floor=self.floor.value(), generations=self.gens.value(),
+                    ml_iter=self.ml_iter.value(), ml_restarts=self.ml_restarts.value(),
                     processes=self.nproc.value(), search_mode=self.search_mode.currentData(), prior=self.prior,
                     mcmc=dict(walkers=self.mc_walkers.value(), steps=self.mc_steps.value(),
                               cont=self.mc_continue.isChecked()),
-                    workdir=self.workdir.text())
+                    dynamics=dict(source=self.dyn_src.currentText(), years=self.dyn_years.value(),
+                                  samples=self.dyn_samples.value()),
+                    workdir=self._wd())
 
     def set_state(self, d):
         self.name.setText(d.get("name", "New system"))
@@ -804,9 +1034,12 @@ class PhotoDyn(QWidget):
         self.lc_gp.setChecked(d.get("gp", True))
         self.prot_lo.setValue(d.get("prot", [1.0, 30.0])[0]); self.prot_hi.setValue(d.get("prot", [1.0, 30.0])[1])
         self.dilution.setCurrentText(d.get("dilution", "fixed"))
+        self.lc_window.setValue(float(d.get("lc_window_h", 12.0)))
         self.start.setText(d.get("start", "")); self.rv.setText(d.get("rv", ""))
+        self.start_seed.setChecked(bool(d.get("start_seed", False)))
         self.rv_jit.setValue(d.get("rv_jitter", 5.0)); self.floor.setValue(d.get("floor", 1.0))
         self.gens.setValue(d.get("generations", 200)); self.nproc.setValue(d.get("processes", self.nproc.value()))
+        self.ml_iter.setValue(d.get("ml_iter", 400)); self.ml_restarts.setValue(d.get("ml_restarts", 3))
         i = self.search_mode.findData(d.get("search_mode", "thorough"))
         self.search_mode.setCurrentIndex(max(0, i))
         self.prior = dict(json.loads(json.dumps(DEFAULT_PRIOR)), **(d.get("prior") or {}))
@@ -816,9 +1049,12 @@ class PhotoDyn(QWidget):
         self.mc_continue.setChecked(mc.get("cont", True))
         if d.get("workdir"):
             self.workdir.setText(d["workdir"])
+        dy = d.get("dynamics") or {}
+        self.dyn_years.setValue(int(dy.get("years", 10000))); self.dyn_samples.setValue(int(dy.get("samples", 0)))
+        self.refresh_dyn_sources(keep=dy.get("source"))
 
     def save_state(self, path=None, quiet=False):
-        wd = self.workdir.text().strip()
+        wd = self._wd()
         if path is None:
             if not wd or self.table.rowCount() == 0:
                 return None
@@ -827,6 +1063,7 @@ class PhotoDyn(QWidget):
             os.makedirs(os.path.dirname(os.path.abspath(path)), exist_ok=True)
             with open(path, "w") as fh:
                 json.dump(self.get_state(), fh, indent=1)
+            self.settings.setValue("last_state", os.path.abspath(path))
         except OSError as e:
             if not quiet:
                 QMessageBox.warning(self, "Photodynamics", f"Could not save the settings:\n{e}")
@@ -834,14 +1071,14 @@ class PhotoDyn(QWidget):
         return path
 
     def save_state_as(self):
-        start = os.path.join(self.workdir.text().strip() or os.getcwd(), STATE_FILE)
+        start = os.path.join(self._wd() or os.getcwd(), STATE_FILE)
         p, _ = QFileDialog.getSaveFileName(self, "Save the window settings", start, "Settings (*.json)",
                                            options=QFileDialog.DontUseNativeDialog)
         if p and self.save_state(p):
             self.log.appendPlainText(f"settings saved: {p}")
 
     def load_state_from(self):
-        start = os.path.join(self.workdir.text().strip() or os.getcwd(), STATE_FILE)
+        start = os.path.join(self._wd() or os.getcwd(), STATE_FILE)
         p, _ = QFileDialog.getOpenFileName(self, "Load window settings", start, "Settings (*.json);;All (*)",
                                            options=QFileDialog.DontUseNativeDialog)
         if not p:
@@ -854,16 +1091,44 @@ class PhotoDyn(QWidget):
         except Exception as e:
             QMessageBox.warning(self, "Photodynamics", f"Could not load {p}:\n{e}")
             return
+        self.settings.setValue("last_state", os.path.abspath(p))
         self.log.appendPlainText(f"settings loaded: {p}")
+
+    def restore_last_state(self):
+        """At start-up: fill the window with the settings of the last session (its photodyn_window.json)."""
+        p = self.settings.value("last_state", "")
+        if not p or not os.path.isfile(p):          # first start: the settings in the default work folder, if any
+            p = os.path.join(self._default_workdir(), STATE_FILE)
+            if not os.path.isfile(p):
+                return
+        try:
+            d = json.load(open(p))
+            if "planets" in d and "mstar" in d:
+                self.set_state(d)
+                self.log.appendPlainText(f"settings of the last session restored: {p}\n"
+                                         "(Load settings... opens another system)")
+        except Exception as e:
+            self.log.appendPlainText(f"could not restore the last settings ({p}): {e}")
+
+    def _logfile(self, txt):
+        """Append the log of every run to photodyn_log.txt in the work folder, so it can be read back later."""
+        try:
+            wd = self._wd()
+            if wd and os.path.isdir(wd):
+                with open(os.path.join(wd, "photodyn_log.txt"), "a", encoding="utf-8") as fh:
+                    fh.write(txt)
+        except OSError:
+            pass
 
     def _read(self):
         txt = bytes(self.proc.readAllStandardOutput()).decode("utf-8", "replace")
         self.log.moveCursor(self.log.textCursor().MoveOperation.End)
         self.log.insertPlainText(txt)
+        self._logfile(txt)
         for line in txt.splitlines():
             if any(k in line for k in ("generation", "step ", "MCMC step", "prefit per candidate", "runs done",
                                        "geometry search for", "grid done", "full prefit", "maximum-likelihood fit",
-                                       "restart ")):
+                                       "restart ", "Integrating", "Checking the set-up", "  sample ")):
                 self.status.setText("running: " + line.strip()[:90])
 
     def _done(self, code, _status):
@@ -876,22 +1141,29 @@ class PhotoDyn(QWidget):
             b.setEnabled(True)
         self.stop_btn.setEnabled(False)
         self.list_files()
+        self.refresh_dyn_sources()
 
     def list_files(self):
         self.files.clear()
-        wd = self.workdir.text().strip()
-        for sub in ("output_ttv", "output_photodyn", "output_ttv_mcmc", "output_photodyn_mcmc", "output",
-                    "perturber_search", os.path.join("perturber_search", "ml")):
+        wd = self._wd()
+        subs = ["output_ttv", "output_photodyn", "output_ttv_mcmc", "output_photodyn_mcmc", "output",
+                "perturber_search", os.path.join("perturber_search", "ml")]
+        subs += [os.path.join(f, "dynamics") for f in self.DYN_FOLDERS]
+        for sub in subs:
             d = os.path.join(wd, sub)
             if os.path.isdir(d):
                 for f in sorted(os.listdir(d)):
-                    if f.endswith((".png", ".txt", ".md", ".json")):
+                    if f.endswith((".png", ".pdf", ".txt", ".md", ".json", ".csv")):
                         self.files.addItem(os.path.join(sub, f))
 
     def show_file(self, rel):
         if not rel:
             return
-        p = os.path.join(self.workdir.text().strip(), rel)
+        p = os.path.join(self._wd(), rel)
+        if p.endswith(".pdf"):                      # multi-page figures: open in the PDF viewer of the system
+            open_local(p)
+            self.log.appendPlainText(f"opened {rel} in the PDF viewer")
+            return
         if p.endswith(".png"):
             pm = QPixmap(p)
             self.preview.setPixmap(pm.scaled(self.preview.size(), Qt.KeepAspectRatio, Qt.SmoothTransformation))

@@ -75,23 +75,61 @@ def segment_number(name, fallback):
 def read_epp_lightcurves(paths):
     """Light curves downloaded by exoplanetpie (CSV per sector in <rawFilesFolder>/<star>_download_data/, columns
     time [JD], flux (normalised), flux_err, mission, ...) -> DataFrame(time, flux, err, segment)."""
-    parts, used = [], set()
+    parts, used = [], {}                         # segment -> list of (path, t_min, t_max, cadence [s])
     for k, path in enumerate(paths):
         df = pd.read_csv(path)
         if not {"time", "flux", "flux_err"} <= set(df.columns):
             raise ValueError(f"{path}: not an exoplanetpie light curve (columns {sorted(df.columns)})")
         label = str(df["mission"].iloc[0]) if "mission" in df and len(df) else os.path.basename(path)
         seg = segment_number(label, 1000 + k)
-        if seg in used:                          # two files of the same sector (e.g. 120 s and 20 s cadence)
-            raise ValueError(f"{path}: segment {seg} occurs twice; choose one light curve per sector")
-        used.add(seg)
         d = pd.DataFrame(dict(time=df["time"].astype(float), flux=df["flux"].astype(float),
                               err=df["flux_err"].abs().astype(float), segment=seg))
         d = d[np.isfinite(d.time) & np.isfinite(d.flux) & np.isfinite(d.err) & (d.flux > 0) & (d.err > 0)]
-        parts.append(d.sort_values("time"))
+        d = d.sort_values("time")
+        if not len(d):
+            continue
+        cad = float(np.median(np.diff(d.time))) * 86400 if len(d) > 1 else 0.0
+        t0, t1 = float(d.time.iloc[0]), float(d.time.iloc[-1])
+        # Several files of one sector/quarter are allowed when they cover different times (Kepler short cadence
+        # comes per month); files that overlap in time are the same data at another cadence (e.g. Kepler 60 s and
+        # 1800 s, TESS 120 s and 20 s): only one of those may be used.
+        for (p2, a0, a1, c2) in used.get(seg, []):
+            if t0 < a1 and a0 < t1:
+                raise ValueError(f"segment {seg} occurs twice with overlapping times:\n  {os.path.basename(p2)} "
+                                 f"(cadence {c2:.0f} s)\n  {os.path.basename(path)} (cadence {cad:.0f} s)\n"
+                                 + ("the same data twice: keep one of the two files" if abs(c2 - cad) < 1
+                                    else "the same data at two cadences: keep one of them (the shortest cadence)"))
+        used.setdefault(seg, []).append((path, t0, t1, cad))
+        parts.append(d)
     if not parts:
         raise ValueError("no light curves given")
     return pd.concat(parts, ignore_index=True)
+
+
+def window_lightcurves(lc, centers, halfwidth_d):
+    """Keep only the points within halfwidth_d [d] of one of the transit times in centers (same time system as
+    lc.time). Returns (windowed DataFrame, number of windows that hold data)."""
+    if halfwidth_d is None or halfwidth_d <= 0 or not len(centers):
+        return lc, 0
+    t = lc["time"].to_numpy()
+    c = np.sort(np.asarray(centers, float))
+    k = np.clip(np.searchsorted(c, t), 1, len(c) - 1) if len(c) > 1 else np.zeros(len(t), int)
+    near = np.minimum(np.abs(t - c[k - 1]) if len(c) > 1 else np.abs(t - c[0]), np.abs(t - c[k]))
+    keep = near <= halfwidth_d
+    used = sum(1 for x in c if np.any(np.abs(t - x) <= halfwidth_d))
+    return lc[keep].reset_index(drop=True), used
+
+
+def lightcurve_facility(lc_paths):
+    """The facility whose mid-times are replaced by the light curves: 'Kepler' (also K2) or 'TESS'."""
+    for path in lc_paths:
+        try:
+            m = str(pd.read_csv(path, nrows=1).get("mission", pd.Series([""])).iloc[0]).upper()
+        except Exception:
+            continue
+        if "KEPLER" in m or m.startswith("K2"):
+            return "Kepler" if "KEPLER" in m else "K2"
+    return "TESS"
 
 
 def write_photodyn_photometry(df, path):
@@ -115,6 +153,103 @@ def safe_name(name, used):
         cand, k = f"{base}{k}", k + 1
     used.add(cand)
     return cand
+
+
+ARCHIVE_TAP = "https://exoplanetarchive.ipac.caltech.edu/TAP/sync"
+
+
+def host_candidates(text):
+    """Possible archive host names for what the user typed as system name ('Kepler-88b' -> 'Kepler-88b', 'Kepler-88')."""
+    s = str(text).split(" (")[0].strip()
+    out = [s]
+    m = re.match(r"^(.*?\d)\s*[b-i]$", s)          # a trailing planet letter after a number
+    if m:
+        out.append(m.group(1).strip())
+    return [c for i, c in enumerate(out) if c and c not in out[:i]]
+
+
+def _strip_html(x):
+    return re.sub(r"<[^>]+>", "", str(x)).strip() if isinstance(x, str) else ""
+
+
+def star_rows_from_csv(text):
+    """Parse the archive answer (CSV of the ps table) -> list of dicts, one per distinct reference, default first.
+
+    Keys: ref, default, mstar, mstar_sig, rstar, rstar_sig (NaN where the reference gives no value).
+    sigma = mean of the absolute upper and lower error.
+    """
+    from io import StringIO
+    df = pd.read_csv(StringIO(text))
+    rows, seen = [], set()
+    for _, r in df.iterrows():
+        def val(c):
+            v = r.get(c)
+            return float(v) if v is not None and pd.notna(v) else float("nan")
+
+        def sig(c):
+            e = [abs(val(c + "err1")), abs(val(c + "err2"))]
+            e = [x for x in e if not math.isnan(x)]
+            return sum(e) / len(e) if e else float("nan")
+
+        d = dict(ref=_strip_html(r.get("st_refname")), default=bool(r.get("default_flag") == 1),
+                 mstar=val("st_mass"), mstar_sig=sig("st_mass"), rstar=val("st_rad"), rstar_sig=sig("st_rad"))
+        if math.isnan(d["mstar"]) and math.isnan(d["rstar"]):
+            continue
+        key = (d["ref"], round(d["mstar"], 4) if not math.isnan(d["mstar"]) else None,
+               round(d["rstar"], 4) if not math.isnan(d["rstar"]) else None)
+        if key in seen:
+            for x in rows:                     # the same reference for another planet: keep the default flag
+                if (x["ref"], x["mstar"], x["rstar"]) == (d["ref"], d["mstar"], d["rstar"]):
+                    x["default"] = x["default"] or d["default"]
+            continue
+        seen.add(key)
+        rows.append(d)
+    rows.sort(key=lambda d: not d["default"])
+    return rows
+
+
+def fetch_star_rows(text, timeout=30):
+    """Stellar mass and radius of the host from the NASA Exoplanet Archive (Planetary Systems table, all references).
+
+    The archive files some systems under another host name (Kepler-88 is 'KOI-142'). When the name gives no host,
+    the host is looked up through the planet names ('Kepler-88 d' -> host 'KOI-142').
+    Returns (host name used, rows) or raises RuntimeError with a message for the user.
+    """
+    import requests
+    cols = "pl_name,hostname,default_flag,st_mass,st_masserr1,st_masserr2,st_rad,st_raderr1,st_raderr2,st_refname"
+
+    def tap(q):
+        try:
+            r = requests.get(ARCHIVE_TAP, params={"query": q, "format": "csv"}, timeout=timeout)
+        except Exception as err:
+            raise RuntimeError(f"NASA Exoplanet Archive not reachable: {err}")
+        if r.status_code != 200:
+            raise RuntimeError(f"NASA Exoplanet Archive answered {r.status_code}: {r.text[:300]}")
+        return r.text
+
+    def esc(x):
+        return x.replace("'", "''")
+
+    tried = []
+    for name in host_candidates(text):
+        hosts = [name]
+        rows = star_rows_from_csv(tap(f"select {cols} from ps where hostname = '{esc(name)}'"))
+        if not rows:            # not a host name: find the host through the planet names
+            from io import StringIO
+            h = pd.read_csv(StringIO(tap(f"select distinct hostname from ps where pl_name like '{esc(name)} %' "
+                                         f"or pl_name = '{esc(name)}'")))
+            hosts = [x for x in h.get("hostname", pd.Series(dtype=str)).dropna().astype(str) if x != name]
+            for host in hosts:
+                rows = star_rows_from_csv(tap(f"select {cols} from ps where hostname = '{esc(host)}'"))
+                if rows:
+                    return (host if host == name else f"{host} (= {name})"), rows
+        if rows:
+            return name, rows
+        tried.append(name)
+    raise RuntimeError("No stellar mass or radius found in the NASA Exoplanet Archive for "
+                       + " or ".join(f"'{h}'" for h in tried)
+                       + ", neither as host name nor through the planet names. Type the host star's name as the "
+                         "archive spells it (e.g. KOI-142 for Kepler-88, TOI-3686) in System name.")
 
 
 def build_config(system, workdir):
@@ -161,7 +296,8 @@ def build_config(system, workdir):
                planets=planets, midtimes=dict(floor_min=float(system.get("floor_min", 1.0)), jitter="none"),
                search=dict(dict(enabled=True, popsize=15, maxiter=200, top=6, polish_nfev=150, phase_window=0.1),
                            **(system.get("search") or {})),
-               optimize=dict(maxiter_nuis=50, maxiter=400),
+               optimize=dict(dict(maxiter_nuis=50, maxiter=400, restarts=3, restart_tol=0.05),
+                             **(system.get("optimize") or {})),
                mcmc=dict(dict(enabled=False, nwalkers=0, steps=3000, init_hessian=True, backend="chain.h5"),
                          **(system.get("mcmc") or {})))
     for k in ("t_start", "t_end", "dt", "ecc_max", "b_max"):
@@ -177,18 +313,38 @@ def build_config(system, workdir):
         cfg["i_mut_bounds_nontransiting"] = None if system["imut_max"] is None else [0.0, float(system["imut_max"])]
     if system.get("start_json"):
         st = os.path.abspath(system["start_json"])
-        cfg["start_json"] = st
+        if system.get("start_seed"):
+            # the start file seeds a new global search (e.g. a planet was added): its planets start from the file,
+            # the prefit searches on, so the new planet is searched too
+            cfg["search"]["init_json"] = [st]
+        else:
+            cfg["start_json"] = st
         try:
             cfg["t_start"] = float(json.load(open(st))["t_start"])    # elements of the start file hold at its t_start
         except (OSError, KeyError, ValueError):
             pass
     if mode == "photodyn":
         lc = read_epp_lightcurves(system.get("lightcurves") or [])
+        n_all = len(lc)
+        hw = float(system.get("lc_window_h") or 0.0) / 24.0
+        if hw > 0:
+            centers = []
+            for p in system["planets"]:
+                if p.get("transiting") and p.get("midtimes_xml"):
+                    centers += list(read_epp_midtimes(p["midtimes_xml"])["t"])
+            if centers:
+                lc, n_win = window_lightcurves(lc, centers, hw)
+                if not len(lc):
+                    raise ValueError("no light-curve points within the windows around the mid-times; check that the "
+                                     "light curves and the mid-times are of the same star and time system")
+                cfg["photometry_note"] = (f"windows of +-{hw * 24:.1f} h around {n_win} measured transits: "
+                                          f"{len(lc)} of {n_all} points kept")
         write_photodyn_photometry(lc, os.path.join(workdir, "photometry.csv"))
         cfg["photometry"] = dict(csv="photometry.csv", trend="ignore", gp=bool(system.get("gp", True)),
                                  prot_bounds=list(system.get("prot_bounds") or [1.0, 30.0]),
                                  dilution=system.get("dilution", "fixed"))
-        cfg["midtimes"]["exclude_facility_in_photodyn"] = "TESS"
+        # mid-times measured on the same light curves would count those transits twice
+        cfg["midtimes"]["exclude_facility_in_photodyn"] = lightcurve_facility(system.get("lightcurves") or [])
     if system.get("rv_file"):
         cfg["rv"] = dict(file=os.path.abspath(system["rv_file"]), gp=bool(system.get("rv_gp", False)),
                          search_jitter=float(system.get("rv_jitter", 5.0)))

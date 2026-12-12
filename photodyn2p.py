@@ -1556,6 +1556,22 @@ def prefit_eval(prob, path):
     return dg
 
 
+def stop_reason(res):
+    """Why L-BFGS-B stopped, in words (scipy gives e.g. 'ABNORMAL: ' or 'CONVERGENCE: ...')."""
+    m = str(res.message).upper()
+    if "ABNORMAL" in m:
+        return ("stopped: the line search found no further improvement along the gradient; with a numerical gradient "
+                "this usually means that the gradient is not accurate enough on a narrow curved ridge, not that the "
+                "fit failed (a restart with a more accurate gradient follows)")
+    if "ITERATIONS" in m:
+        return "stopped: maximum number of iterations reached"
+    if "CONVERGENCE" in m and "PGTOL" in m:
+        return "converged: the gradient is (almost) zero"
+    if "CONVERGENCE" in m:
+        return "converged: ln p no longer improves"
+    return str(res.message)
+
+
 def optimize(prob, x, free=None, maxiter=200, label="", pool=None, central=False):
     """L-BFGS-B in scaled coordinates with a parallel finite-difference gradient (as v3); central=True uses
     central differences (twice the cost, more accurate on narrow curved ridges)."""
@@ -1607,15 +1623,27 @@ def optimize(prob, x, free=None, maxiter=200, label="", pool=None, central=False
     fscale = max(float(np.linalg.norm(g0)), 1.0)
     first = [True]
 
+    best = [f0]
+    nit = [0]
+
     def obj(u):
         if first[0] and np.array_equal(u, u0):
             first[0] = False
             return 0.0, g0 / fscale
         f, g = f_and_g(u)
+        if np.isfinite(f):
+            best[0] = min(best[0], f)
         return ((f - f0) / fscale if np.isfinite(f) else 1e10), g / fscale
 
+    def progress(_u):                               # a line every 10 iterations, so a long step shows it is alive
+        nit[0] += 1
+        if nit[0] % 10 == 0:
+            el = time.time() - t0
+            print(f"  {label}: iteration {nit[0]}/{maxiter}  lnP {-best[0]:.1f}  ({el:.0f} s, "
+                  f"{1e3 * el / max(n_eval[0], 1):.1f} ms/evaluation)", flush=True)
+
     res = minimize(obj, u0, jac=True, method="L-BFGS-B", bounds=list(zip(np.zeros_like(u_hi), u_hi)),
-                   options=dict(maxiter=maxiter, ftol=1e-15, gtol=1e-8))
+                   options=dict(maxiter=maxiter, ftol=1e-15, gtol=1e-8), callback=progress)
     f_new = f0 + res.fun * fscale
     if f_new < f0:
         x[free] = to_x(res.x)[free]
@@ -1623,7 +1651,7 @@ def optimize(prob, x, free=None, maxiter=200, label="", pool=None, central=False
         f_new = f0
     dt = time.time() - t0
     print(f"  {label}: lnP {-f0:.1f} -> {-f_new:.1f}  ({res.nit} iterations, {n_eval[0]} evaluations, "
-          f"{dt:.0f} s = {1e3 * dt / max(n_eval[0], 1):.1f} ms/evaluation; {res.message})", flush=True)
+          f"{dt:.0f} s = {1e3 * dt / max(n_eval[0], 1):.1f} ms/evaluation; {stop_reason(res)})", flush=True)
     return x, float(-f_new)
 
 
@@ -1721,6 +1749,41 @@ def hessian_init(prob, x_ml, nw, pool, rng, out_dir):
     return pos
 
 
+class _SkipOptimisation(Exception):
+    pass
+
+
+def chain_steps(cfg, out):
+    """Number of steps already in the MCMC back-end of this output folder (0: none or unreadable)."""
+    name = cfg["mcmc"].get("backend")
+    path = os.path.join(out, name) if name else None
+    if not path or not os.path.isfile(path):
+        return 0
+    try:
+        import emcee
+        return int(emcee.backends.HDFBackend(path, read_only=True).iteration)
+    except Exception:
+        return 0
+
+
+def split_half_shift(prob, sam, burn):
+    """Compare the two halves of the chain after burn-in: shift of the median (second minus first half,
+    in sigma) and the ratio of the widths (second / first half) per parameter."""
+    post = sam.get_chain(discard=burn)
+    h = len(post) // 2
+    if h < 2:
+        return {}, {}
+    a, b = post[:h].reshape(-1, prob.ndim), post[h:].reshape(-1, prob.ndim)
+
+    def width(z):
+        return 0.5 * (np.percentile(z, 84, axis=0) - np.percentile(z, 16, axis=0))
+    sig = width(post.reshape(-1, prob.ndim))
+    sh = (np.median(b, axis=0) - np.median(a, axis=0)) / np.where(sig > 0, sig, 1.0)
+    wa = width(a)
+    ratio = width(b) / np.where(wa > 0, wa, 1.0)
+    return dict(zip(prob.names, map(float, sh))), dict(zip(prob.names, map(float, ratio)))
+
+
 def run_mcmc(prob, x_ml, out, nproc):
     import emcee
     mc = prob.cfg["mcmc"]
@@ -1730,6 +1793,10 @@ def run_mcmc(prob, x_ml, out, nproc):
         nw = 2 * prob.ndim + 2
     nw += nw % 2
     steps = int(mc.get("steps", 3000))
+    # store only every thin_by-th step: a light-curve fit has 100+ parameters and 400+ walkers (0.5 MB per step),
+    # so that 20 000 steps would otherwise take 10 GB. 'auto': about 25 kB per stored step (1 for a mid-time fit).
+    tb = mc.get("thin_by", "auto")
+    thin_by = max(1, int(round(nw * prob.ndim * 8 / 25e3))) if tb in (None, "auto") else max(1, int(tb))
     span = prob.hi - prob.lo
     rng = np.random.default_rng(42)
     backend, initial = None, "start"
@@ -1744,16 +1811,24 @@ def run_mcmc(prob, x_ml, out, nproc):
                 if backend.shape != (nw, prob.ndim) or (old is not None and old != prob.names):
                     raise SystemExit(f"{bpath} belongs to another configuration (walkers/parameters); "
                                      "choose another back-end name")
-                print(f"  resuming {bpath} after {backend.iteration} steps")
+                with backend.open() as f:
+                    thin_by = int(f[backend.name].attrs.get("thin_by", 1))   # a chain keeps its own thinning
+                print(f"  resuming {bpath} after {backend.iteration * thin_by} steps"
+                      + (f" (one in {thin_by} stored)" if thin_by > 1 else ""))
                 initial = backend.get_last_sample()     # emcee does not accept None as the start
             else:
                 backend.reset(nw, prob.ndim)
+                with backend.open("a") as f:
+                    f[backend.name].attrs["thin_by"] = thin_by
                 json.dump(prob.names, open(npath, "w"))
         except ImportError:
             print("  [warning] h5py is missing; no back-end")
             backend = None
     moves = [(emcee.moves.DEMove(sigma=1e-12), 0.8), (emcee.moves.DESnookerMove(), 0.2)]
-    print(f"\nMCMC: {nw} walkers x {steps} steps (ndim={prob.ndim}, {nproc} process(es))", flush=True)
+    n_yield = max(1, -(-steps // thin_by))
+    steps = n_yield * thin_by
+    print(f"\nMCMC: {nw} walkers x {steps} steps (ndim={prob.ndim}, {nproc} process(es))"
+          + (f"; one step in {thin_by} is stored" if thin_by > 1 else ""), flush=True)
     pool = make_pool(nproc, prob)
     try:
         if isinstance(initial, str):
@@ -1765,30 +1840,71 @@ def run_mcmc(prob, x_ml, out, nproc):
                                   prob.lo + 1e-9 * span, prob.hi - 1e-9 * span)
         sam = emcee.EnsembleSampler(nw, prob.ndim, _lnprob_worker if pool is not None else prob.lnprob,
                                     pool=pool, moves=moves, backend=backend)
-        sam.random_state = np.random.RandomState(42).get_state()
+        # a different seed for every continuation: otherwise each one repeats the same random numbers
+        sam.random_state = np.random.RandomState(42 + int(backend.iteration if backend is not None else 0)).get_state()
         t0 = time.time()
-        for k, _ in enumerate(sam.sample(initial, iterations=steps, progress=False)):
-            if (k + 1) % 50 == 0 or k + 1 == steps:
-                el = time.time() - t0
-                print(f"  MCMC step {k + 1}/{steps}  ({el / (k + 1):.2f} s/step, ~{el / (k + 1) * (steps - k - 1) / 60:.0f} min to go)"
+        every = max(1, 50 // thin_by)
+        # SIGTERM (e.g. from run_cloud.py at the time limit of a cloud session) ends the sampling after the
+        # current step; the chain so far is then analysed as usual (summary, figures).
+        import signal
+        stop = {"now": False}
+
+        def _on_term(signum, frame):
+            stop["now"] = True
+        try:
+            old_handler = signal.signal(signal.SIGTERM, _on_term)
+        except ValueError:                  # not in the main thread
+            old_handler = None
+        for k, _ in enumerate(sam.sample(initial, iterations=n_yield, thin_by=thin_by, progress=False)):
+            if stop["now"]:
+                print(f"  stop requested: the MCMC ends after {(k + 1) * thin_by} steps of this run; "
+                      "analysing the chain so far", flush=True)
+                break
+            if (k + 1) % every == 0 or k + 1 == n_yield:
+                el, done = time.time() - t0, (k + 1) * thin_by
+                print(f"  MCMC step {done}/{steps}  ({el / done:.2f} s/step, ~{el / done * (steps - done) / 60:.0f} min to go)"
                       f"  acceptance {np.mean(sam.acceptance_fraction):.3f}", flush=True)
     finally:
         close_pool(pool)
-    n_it = sam.iteration
-    tau = sam.get_autocorr_time(quiet=True)
-    if not np.any(np.isfinite(tau)):
-        tau = np.full(prob.ndim, float(n_it))
-    tau_max = float(np.nanmax(tau))
+        try:
+            if old_handler is not None:
+                signal.signal(signal.SIGTERM, old_handler)
+        except (NameError, ValueError):
+            pass
+    # everything below in stored steps (n_s, tau_s, burn_s); reported in steps (x thin_by)
+    n_s = sam.iteration
+    tau_s = sam.get_autocorr_time(quiet=True)
+    if not np.any(np.isfinite(tau_s)):
+        tau_s = np.full(prob.ndim, float(n_s))
     burn = mc.get("burn")
-    burn = int(burn) if burn is not None else int(min(3.0 * tau_max, 0.5 * n_it))
-    thin = max(1, int(0.5 * np.nanmin(tau)))
-    chain = sam.get_chain(discard=burn, thin=thin, flat=True)
+    burn_s = int(int(burn) / thin_by) if burn is not None else int(min(3.0 * np.nanmax(tau_s), 0.5 * n_s))
+    thin_s = max(1, int(0.5 * np.nanmin(tau_s)))
+    chain = sam.get_chain(discard=burn_s, thin=thin_s, flat=True)
+    n_it, tau, burn, thin = n_s * thin_by, tau_s * thin_by, burn_s * thin_by, thin_s * thin_by
+    tau_max = float(np.nanmax(tau))
     acc = float(np.mean(sam.acceptance_fraction))
     conv = bool(n_it - burn > 50 * tau_max)
-    print(f"  acceptance {acc:.3f}  tau_max {tau_max:.0f}  burn {burn}  thin {thin}  {len(chain)} samples"
-          f"{'' if conv else '  [WARNING: probably not converged; extend the chain]'}")
+    shift, wratio = split_half_shift(prob, sam, burn_s)
+    worst = max(shift, key=lambda k: abs(shift[k])) if shift else None
+    wworst = max(wratio, key=lambda k: abs(np.log(wratio[k]))) if wratio else None
+    # stable: medians agree within 0.3 sigma and widths within about 20 % (a chain that is still spreading
+    # out from its starting positions has stable medians but growing widths)
+    stable = bool(worst is not None and abs(shift[worst]) < 0.3 and abs(np.log(wratio[wworst])) < 0.2)
+    if conv:
+        note = ""
+    elif stable:
+        note = ("  [not formally converged (fewer than 50 tau steps), but the two halves of the chain agree: "
+                "see 'stability']")
+    else:
+        note = "  [WARNING: not converged and still drifting or spreading out; extend the chain]"
+    print(f"  acceptance {acc:.3f}  tau_max {tau_max:.0f}  burn {burn}  thin {thin}  {len(chain)} samples{note}")
+    if worst is not None:
+        print(f"  stability: halves after burn-in: largest median shift {shift[worst]:+.2f} sigma ({worst}), "
+              f"largest width ratio {wratio[wworst]:.2f} ({wworst})")
     diag = dict(steps=int(n_it), nwalkers=nw, acceptance=acc, tau_max=tau_max, burn=burn, thin=thin,
-                converged=conv, n_samples=int(len(chain)), tau=dict(zip(prob.names, map(float, tau))))
+                converged=conv, n_samples=int(len(chain)), tau=dict(zip(prob.names, map(float, tau))),
+                stable=stable, split_shift=shift, split_width_ratio=wratio,
+                n_eff=float(nw * (n_it - burn) / tau_max), stored_every=thin_by)
     return chain, diag
 
 
@@ -1821,7 +1937,8 @@ def derived(prob, x, ev=None):
                 res = prob.tt_residuals(ev, tag)
                 if res is not None:
                     u = prob.tt[tag]["use"]
-                    r["midtimes"] = dict(n=int(u.sum()), rms_min=float(np.sqrt(np.mean(res[u] ** 2)) * 1440),
+                    r["midtimes"] = dict(n=int(u.sum()),
+                                         rms_min=float(np.sqrt(np.mean(res[u] ** 2)) * 1440) if u.any() else float("nan"),
                                          chi2=float(np.sum((res[u] / prob.tt[tag]["sig_tot"][u]) ** 2)),
                                          max_abs_min=float(np.max(np.abs(res[u])) * 1440) if u.any() else 0.0)
         else:
@@ -1926,6 +2043,13 @@ def fmt_summary(prob, x, lnp, der, post=None, diag=None):
     if diag:
         L += ["", f"MCMC: {diag['nwalkers']} walkers x {diag['steps']} steps, acceptance {diag['acceptance']:.3f}, "
                   f"tau_max {diag['tau_max']:.0f}, burn {diag['burn']}, converged = {diag['converged']}"]
+        sh, wr = diag.get("split_shift") or {}, diag.get("split_width_ratio") or {}
+        if sh and wr:
+            w = max(sh, key=lambda k: abs(sh[k]))
+            v = max(wr, key=lambda k: abs(np.log(wr[k])))
+            L.append(f"stability (two halves after burn-in): largest median shift {sh[w]:+.2f} sigma ({w}), "
+                     f"largest width ratio {wr[v]:.2f} ({v}); stable = {diag.get('stable')}; "
+                     f"about {diag.get('n_eff', 0):.0f} independent samples")
     if post:
         L += ["", "Posterior (median +84/-16):"]
         for k, v in post.items():
@@ -2008,26 +2132,131 @@ def plot_rv(prob, x, path):
     plt.close(fig)
 
 
-def plot_photometry(prob, x, path):
-    if not prob.segments:
-        return
+def _photometry_parts(prob, x):
+    """Per segment: times, detrended flux (data - F0 - GP), the transit model per planet and the residuals [ppt]."""
     p, d, shape = prob.derive(x)
     ev = prob.events(x, d)
-    fig, axs = plt.subplots(len(prob.segments), 1, figsize=(10, 2.8 * len(prob.segments)), squeeze=False)
-    for ax, seg in zip(axs[:, 0], prob.segments):
+    tags = [pl["name"] for pl in prob.planets if pl["transiting"]]
+    parts = []
+    for seg in prob.segments:
         sp = prob.seg_pars(p, seg)
-        tr = prob.photo_model(ev, d, shape, seg, sp)
+        trs = {tag: seg.transits(ev, d, shape, tag, sp["D"]) for tag in tags}
+        tr = sum(trs.values()) if trs else np.zeros_like(seg.t)
         r = seg.y - sp["F0"] - tr
         g = seg.gp(sp).predict(r, t=seg.t) if seg.use_gp else np.zeros_like(r)
-        ax.plot(seg.t, seg.y - sp["F0"], ",", color="0.6")
-        ax.plot(seg.t, g + tr, "-", color="C3", lw=0.6, label="GP + transits")
-        ax.plot(seg.t, tr - 3 * np.std(r - g) - 2, "-", color="C0", lw=0.6, label="transits (offset)")
-        ax.set_ylabel(f"segment {seg.seg} [ppt]")
-        ax.legend(fontsize=7, loc="lower right")
-    axs[-1, 0].set_xlabel("BTJD")
-    fig.tight_layout()
+        times = {tag: ev["times_" + tag][(ev["times_" + tag] >= seg.t.min() - 0.5) &
+                                         (ev["times_" + tag] <= seg.t.max() + 0.5)] for tag in tags}
+        parts.append(dict(seg=seg, flat=seg.y - sp["F0"] - g, trs=trs, tr=tr, res=r - g,
+                          sig=np.sqrt(seg.e**2 + np.exp(2 * sp["ln_jit"])), times=times))
+    return tags, d, parts
+
+
+def _binned(t, y, width):
+    if len(t) == 0:
+        return t, y
+    k = np.floor((t - t.min()) / width).astype(int)
+    n = np.bincount(k)
+    ok = n > 0
+    return (np.bincount(k, t)[ok] / n[ok]), (np.bincount(k, y)[ok] / n[ok])
+
+
+def plot_photometry(prob, x, path):
+    """Light-curve figures of the photodynamical fit:
+       photometry.png : per transiting planet all transits folded on their model times (after removing the GP
+                        and the other planets), with the model and the residuals - a readable overview;
+       photometry.pdf : page 1 the same overview; then one page per segment with every transit in its own panel
+                        (data with the GP removed, model, residuals) and the residual rms."""
+    if not prob.segments:
+        return
+    from matplotlib.backends.backend_pdf import PdfPages
+    tags, d, parts = _photometry_parts(prob, x)
+    if not tags:
+        return
+
+    def overview():
+        fig, axs = plt.subplots(2, len(tags), figsize=(5.5 * len(tags), 6), squeeze=False,
+                                gridspec_kw=dict(height_ratios=[3, 1]), sharex="col")
+        for j, tag in enumerate(tags):
+            dt_all, y_all, m_all, r_all = [], [], [], []
+            for pt in parts:
+                tt = pt["times"][tag]
+                if not len(tt):
+                    continue
+                t = pt["seg"].t
+                near = tt[np.argmin(np.abs(t[:, None] - tt[None, :]), axis=1)]
+                other = pt["tr"] - pt["trs"][tag]
+                dt_all.append((t - near) * 24)
+                y_all.append(pt["flat"] - other)
+                m_all.append(pt["trs"][tag])
+                r_all.append(pt["res"])
+            if not dt_all:
+                continue
+            dt, y, m, r = (np.concatenate(v) for v in (dt_all, y_all, m_all, r_all))
+            o = np.argsort(dt)
+            dt, y, m, r = dt[o], y[o], m[o], r[o]
+            win = min(12.0, 1.5 * float(np.max(np.abs(dt[m < -1e-6]))) if np.any(m < -1e-6) else 12.0)
+            sel = np.abs(dt) <= win
+            ax, axr = axs[0, j], axs[1, j]
+            ax.plot(dt[sel], y[sel], ",", color="0.65", rasterized=True)
+            tb, yb = _binned(dt[sel], y[sel], 10 / 60)
+            ax.plot(tb, yb, "o", ms=2.5, color="k", label="data, 10-min bins")
+            tbm, mb = _binned(dt[sel], m[sel], 2 / 60)
+            ax.plot(tbm, mb, "-", color="C3", lw=1.2, label="model")
+            ax.set_ylabel("flux - GP [ppt]")
+            ax.set_title(f"planet {tag}: {sum(len(pt['times'][tag]) for pt in parts)} transits, folded on the model times",
+                         fontsize=9)
+            ax.legend(fontsize=7, loc="lower right")
+            lo = np.percentile(yb, 0.5) if len(yb) else -1
+            ax.set_ylim(min(lo, float(np.min(m))) * 1.3 - 0.2, max(0.6, -0.3 * lo))
+            axr.plot(dt[sel], r[sel], ",", color="0.65", rasterized=True)
+            tb, rb = _binned(dt[sel], r[sel], 10 / 60)
+            axr.plot(tb, rb, "o", ms=2.5, color="k")
+            axr.axhline(0, color="C3", lw=0.8)
+            axr.set_ylim(-4 * max(np.std(rb), 0.05), 4 * max(np.std(rb), 0.05))
+            axr.set_ylabel("residual")
+            axr.set_xlabel("hours from the transit time of the model")
+        fig.tight_layout()
+        return fig
+
+    fig = overview()
     fig.savefig(path, dpi=110)
-    plt.close(fig)
+    with PdfPages(os.path.splitext(path)[0] + ".pdf") as pdf:
+        pdf.savefig(fig)
+        plt.close(fig)
+        for pt in parts:
+            seg = pt["seg"]
+            events = sorted((tt, tag) for tag in tags for tt in pt["times"][tag]
+                            if np.any(np.abs(seg.t - tt) < 0.1))
+            if not events:
+                continue
+            ncol = 4
+            nrow = int(np.ceil(len(events) / ncol))
+            for p0 in range(0, nrow, 4):                         # at most 4 rows (16 transits) per page
+                rows = min(4, nrow - p0)
+                fig, axs = plt.subplots(rows, ncol, figsize=(11, 2.4 * rows + 0.8), squeeze=False)
+                for k, ax in enumerate(axs.flat):
+                    idx = (p0 * ncol) + k
+                    if idx >= len(events):
+                        ax.axis("off")
+                        continue
+                    tt, tag = events[idx]
+                    m = np.abs(seg.t - tt) < 0.5
+                    h = (seg.t[m] - tt) * 24
+                    off = -3 * max(np.std(pt["res"]), 0.05) + float(np.min(pt["tr"][m])) - 0.5
+                    ax.plot(h, pt["flat"][m], ",", color="0.6", rasterized=True)
+                    tb, yb = _binned(h, pt["flat"][m], 10 / 60)
+                    ax.plot(tb, yb, "o", ms=1.8, color="k")
+                    ax.plot(h, pt["tr"][m], "-", color="C3", lw=0.9)
+                    tb, rb = _binned(h, pt["res"][m], 10 / 60)
+                    ax.plot(tb, rb + off, "o", ms=1.5, color="C0")
+                    ax.axhline(off, color="C0", lw=0.5)
+                    ax.set_title(f"{tag}  BTJD {tt:.3f}  rms {np.std(pt['res'][m]):.2f} ppt", fontsize=7)
+                    ax.tick_params(labelsize=6)
+                fig.suptitle(f"segment {seg.seg}: transits (black: data - GP, 10-min bins; red: model; blue: residuals, "
+                             f"offset) - x: hours from the model transit time, y: ppt", fontsize=8)
+                fig.tight_layout(rect=(0, 0, 1, 0.97))
+                pdf.savefig(fig)
+                plt.close(fig)
 
 
 def plot_corner(prob, chain, path):
@@ -2126,8 +2355,16 @@ def main(argv=None):
               "depends on the starting values")
 
     oc = cfg["optimize"]
-    pool = make_pool(a.nproc, prob)
+    want_mcmc = (cfg["mcmc"].get("enabled") or a.mcmc) and not a.no_mcmc
+    resuming = want_mcmc and chain_steps(cfg, out) > 0
+    if resuming:        # continuing a chain: the walkers go on from their last positions, no new fit is needed
+        lnp = prob.lnprob(x)
+        print(f"\nContinuing the MCMC in {os.path.join(out, cfg['mcmc']['backend'])}: no new optimisation "
+              f"(lnP of the start values {lnp:.2f})", flush=True)
+    pool = None if resuming else make_pool(a.nproc, prob)
     try:
+        if resuming:
+            raise _SkipOptimisation
         print("\nOptimisation:")
         if len(prob.nuis_idx):
             x, _ = optimize(prob, x, prob.nuis_idx, int(oc["maxiter_nuis"]), "step 1 (nuisance parameters)", pool)
@@ -2138,6 +2375,8 @@ def main(argv=None):
             gain, lnp = lnp2 - lnp, max(lnp, lnp2)
             if gain < float(oc.get("restart_tol", 0.05)):
                 break
+    except _SkipOptimisation:
+        pass
     finally:
         close_pool(pool)
     prob.report_failures()
@@ -2150,7 +2389,7 @@ def main(argv=None):
     plot_photometry(prob, x, os.path.join(out, "photometry.png"))
 
     post, diag, chain = None, None, None
-    if (cfg["mcmc"].get("enabled") or a.mcmc) and not a.no_mcmc:
+    if want_mcmc:
         chain, diag = run_mcmc(prob, x, out, a.nproc)
         np.save(os.path.join(out, "chain.npy"), chain)
         post = {}

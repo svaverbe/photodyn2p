@@ -334,8 +334,27 @@ The prefit must search the perturber geometry without making the search space un
   configuration (-7048.98), also when run from the window.
 - Not yet: MCMC on the window.
 
+**State at 2026-12-12 — the module is functionally complete.**
+- MCMC on the window and in the core: emcee DE/snooker moves, Laplace initialisation, *Continue* (resume a chain,
+  ML skipped, walkers reseeded), automatic thinning (`thin_by`, about 25 kB per stored step), stop with SIGTERM
+  -> sampling ends and the chain is analysed, stability check (two halves after burn-in: median shift < 0.3
+  sigma, width ratio 0.82-1.22).
+- `chain_diagnostics.py`: acceptance per block, stuck walkers, tau at increasing N, split-half test, traces,
+  correlated pairs.
+- MCMC in the cloud: `exoplanetpie/photodyn_cloud.py` exports a Kaggle bundle (notebook + run_cloud.py with a
+  watchdog at the time limit) and imports the results; also from the command line without the window.
+- `photodyn_dynamics.py` + window group *Long-term dynamics*: REBOUND integration of a solution (stability,
+  MEGNO, resonant angles, TTVFast-exact Jacobi set-up).
+- Help: chapter *Photodynamical Modelling* in `exoplanetpie/help/` (html, ipynb and the combined
+  ExoPlanetPie_help.pdf) with a complete worked example, Kepler-88: mid-times, RVs, light curves, MCMC on
+  Kaggle (54 222 steps; planets agree with Weiss et al. 2020 within 1 sigma; chain not formally converged
+  because of the GP noise model), long-term dynamics and a blind perturber search that finds c.
+- Runs under WSL (Linux). A native Windows 11 version is the next task.
+
 ## Next steps
 
+1. Native Windows 11 version (no WSL). Nested sampling (UltraNest or dynesty) as an alternative to the MCMC;
+   a simpler GP noise model for the light-curve mode (shared or fixed GP parameters).
 2. Finish the perturber search (step 2b above), then test on Kepler-88 (b transiting, c non-transiting;
    published solution by Nesvorny et al. 2013) with the mid-times from exoplanetpie.
 3. Adapters for exoplanetpie data: mid-times XML (transit_midtime with asymmetric errors), planet CSV
