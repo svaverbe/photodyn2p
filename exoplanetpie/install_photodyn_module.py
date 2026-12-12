@@ -4,9 +4,13 @@ install_photodyn_module.py - add the PhotoDyn module to an exoplanetpie installa
 
     python install_photodyn_module.py /path/to/exoplanetpie
 
-1. copies PhotoDyn.py and photodyn_adapters.py (from the folder of this script) into the exoplanetpie folder;
+1. copies PhotoDyn.py, photodyn_adapters.py, photodyn_cloud.py and photodyn_launch.py (from the folder of this
+   script) into the exoplanetpie folder;
 2. adds to ExoPlanetPie.py: the import, a menu item "Photodynamics (photodyn)" in the DashBoard menu and the
-   function PhotoDyn_Open (same pattern as TTV_Open). A backup ExoPlanetPie.py.before_photodyn is written first.
+   function PhotoDyn_Open (same pattern as TTV_Open), and at the start of `if __name__ == "__main__":` the two
+   calls that a frozen program (PyInstaller .exe) needs to run the photodyn scripts and their worker processes
+   (multiprocessing.freeze_support() and photodyn_launch.dispatch(); harmless otherwise). A backup
+   ExoPlanetPie.py.before_photodyn is written first.
 3. adds to DashBoard.py three lines that show "STEP 5 : Photodynamical Modelling" with a button Photodynamics
    and a '?' help button on the DashBoard (after STEP 4); backup DashBoard.py.before_photodyn. ui_DashBoard.py is
    not changed.
@@ -140,7 +144,7 @@ def main():
     main_py = os.path.join(epp, "ExoPlanetPie.py")
     if not os.path.isfile(main_py):
         raise SystemExit(f"ExoPlanetPie.py not found in {epp}")
-    for f in ("PhotoDyn.py", "photodyn_adapters.py"):
+    for f in ("PhotoDyn.py", "photodyn_adapters.py", "photodyn_cloud.py", "photodyn_launch.py"):
         shutil.copy(os.path.join(HERE, f), os.path.join(epp, f))
         print(f"copied {f}")
 
@@ -153,6 +157,20 @@ def main():
     nl = "\r\n" if "\r\n" in s else "\n"
     lines = s.split(nl)
     changed = False
+
+    if not any("photodyn_launch.dispatch()" in l for l in lines):
+        k = next((k for k, l in enumerate(lines) if l.strip() in ('if __name__ == "__main__":',
+                                                                    "if __name__ == '__main__':")), None)
+        if k is None:
+            print("note: no `if __name__ == '__main__':` in ExoPlanetPie.py; add photodyn_launch.dispatch() by hand "
+                  "for a frozen program (see photodyn_launch.py)")
+        else:
+            ind = lines[k + 1][:len(lines[k + 1]) - len(lines[k + 1].lstrip())] or "    "
+            lines[k + 1:k + 1] = [ind + "import multiprocessing",
+                                  ind + "multiprocessing.freeze_support()      # photodyn worker processes in a frozen .exe",
+                                  ind + "import photodyn_launch",
+                                  ind + "photodyn_launch.dispatch()            # runs a photodyn script when started with --photodyn-script"]
+            changed = True
 
     if not any(l.strip() == "from PhotoDyn import PhotoDyn" for l in lines):
         i = next(k for k, l in enumerate(lines) if l.strip().startswith("from TTV import TTV"))

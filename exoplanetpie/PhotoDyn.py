@@ -16,7 +16,7 @@ import re
 import sys
 import time
 
-from PySide6.QtCore import QProcess, QSettings, Qt, QTimer
+from PySide6.QtCore import QProcess, QProcessEnvironment, QSettings, Qt, QTimer
 from PySide6.QtGui import QPixmap
 from PySide6.QtCore import QRect, QUrl
 from PySide6.QtGui import QDesktopServices
@@ -28,6 +28,7 @@ from PySide6.QtWidgets import (QCheckBox, QComboBox, QDoubleSpinBox, QFileDialog
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import photodyn_adapters as A  # noqa: E402
+import photodyn_launch  # noqa: E402
 
 COLS = ["Name", "Transiting", "P [d]", "Mid-times (XML)", "Mass unit", "Mass min", "Mass max", "b / cos i",
         "Search P", "Rp/R*"]
@@ -359,7 +360,7 @@ class PhotoDyn(QWidget):
         self._prior_summary()
         self.workdir = QLineEdit(self._default_workdir())
         f.addRow("Work folder", self._browse_row(self.workdir, "Work folder", None, folder=True))
-        self.core = QLineEdit(self.settings.value("photodyn_folder", ""))
+        self.core = QLineEdit(self.settings.value("photodyn_folder", "") or default_photodyn_folder())
         f.addRow("photodyn folder", self._browse_row(self.core, "Folder with photodyn2p.py", None, folder=True))
         left.addWidget(g)
 
@@ -766,8 +767,8 @@ class PhotoDyn(QWidget):
             return
         QApplication.setOverrideCursor(Qt.WaitCursor)
         try:
-            r = subprocess.run([sys.executable, core, cfg, "--list-params"], cwd=self._wd(),
-                               capture_output=True, text=True, timeout=300)
+            r = subprocess.run(photodyn_launch.command_list(core, [cfg, "--list-params"]), cwd=self._wd(),
+                               capture_output=True, text=True, timeout=300, env=photodyn_launch.environment())
         except Exception as e:
             r = None
             err = str(e)
@@ -801,14 +802,25 @@ class PhotoDyn(QWidget):
             return
         self.files.clear()
         self.preview.clear()
-        self.log.appendPlainText(f"\n$ {sys.executable} {' '.join(args)}\n")
-        self._logfile(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')}  {label}\n$ {sys.executable} {' '.join(args)}\n")
+        prog, full = photodyn_launch.command(args[0], args[1:])
+        self.log.appendPlainText(f"\n$ {prog} {' '.join(full)}\n")
+        self._logfile(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')}  {label}\n$ {prog} {' '.join(full)}\n")
+        # Stop: the window creates this file; photodyn and the perturber search check it (works on Windows too)
+        self.stop_file = os.path.join(self._wd(), ".photodyn_stop")
+        try:
+            os.remove(self.stop_file)
+        except OSError:
+            pass
         self.proc = QProcess(self)
+        env = QProcessEnvironment.systemEnvironment()
+        env.insert("PHOTODYN_STOP_FILE", self.stop_file)
+        env.insert("PYTHONUNBUFFERED", "1")
+        self.proc.setProcessEnvironment(env)
         self.proc.setWorkingDirectory(self._wd())
         self.proc.setProcessChannelMode(QProcess.MergedChannels)
         self.proc.readyReadStandardOutput.connect(self._read)
         self.proc.finished.connect(self._done)
-        self.proc.start(sys.executable, args)
+        self.proc.start(prog, full)
         self.status.setText(f"running: {label}")
         for b in self.buttons:
             b.setEnabled(False)
@@ -967,18 +979,28 @@ class PhotoDyn(QWidget):
         self.list_files()
 
     def stop(self):
-        """Stop the running computation with its sub-processes: SIGTERM first (photodyn closes its worker pools,
-        the perturber search stops its photodyn runs), a hard kill after 15 s; on Windows the process tree."""
+        """Stop the running computation with its sub-processes. First a stop file, which photodyn and the
+        perturber search check (an MCMC then ends after the current step and analyses the chain; a prefit or
+        ML fit ends at its next iteration), and on Linux/macOS also SIGTERM. Whatever still runs after 45 s is
+        killed, on Windows with its whole process tree."""
         p = self.proc
         if p is None:
             return
         self.status.setText("stopping ...")
+        try:
+            open(self.stop_file, "w").write("stop\n")
+        except (OSError, AttributeError):
+            pass
+        if sys.platform != "win32":
+            p.terminate()
+        QTimer.singleShot(45000, lambda: self._hard_kill(p) if self.proc is p else None)
+
+    def _hard_kill(self, p):
         if sys.platform == "win32":
             import subprocess
             subprocess.run(["taskkill", "/PID", str(p.processId()), "/T", "/F"], capture_output=True)
         else:
-            p.terminate()
-        QTimer.singleShot(15000, lambda: p.kill() if self.proc is p else None)
+            p.kill()
 
     def closeEvent(self, ev):
         if self.proc is not None:
@@ -988,8 +1010,8 @@ class PhotoDyn(QWidget):
                 return
             p = self.proc
             self.stop()
-            if not p.waitForFinished(15000):
-                p.kill()
+            if not p.waitForFinished(45000):
+                self._hard_kill(p)
                 p.waitForFinished(3000)
         self.save_state(quiet=True)
         super().closeEvent(ev)
@@ -1135,6 +1157,10 @@ class PhotoDyn(QWidget):
         if self.proc is not None and self.proc.bytesAvailable():
             self._read()                    # the last lines (e.g. the message of a stopped search)
         self.log.appendPlainText(f"\n[process finished, code {code}]")
+        try:
+            os.remove(self.stop_file)
+        except (OSError, AttributeError):
+            pass
         self.status.setText("finished" if code == 0 else f"stopped / error (code {code})")
         self.proc = None
         for b in self.buttons:
@@ -1179,6 +1205,19 @@ class PhotoDyn(QWidget):
                     pass
             self.preview.clear()
             self.log.appendPlainText(f"\n===== {rel} =====\n{txt[:6000]}")
+
+
+def default_photodyn_folder():
+    """Where the photodyn scripts are when the user has not chosen a folder: next to the program in a frozen
+    exoplanetpie (folder 'photodyn' beside the .exe), else next to this file; empty if not found."""
+    import photodyn_launch
+    bases = [os.path.dirname(sys.executable)] if photodyn_launch.frozen() else []
+    bases.append(os.path.dirname(os.path.abspath(__file__)))
+    for b in bases:
+        for d in (os.path.join(b, "photodyn"), b):
+            if os.path.isfile(os.path.join(d, "photodyn2p.py")):
+                return d
+    return ""
 
 
 def open_local(path):

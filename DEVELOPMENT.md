@@ -349,11 +349,12 @@ The prefit must search the perturber geometry without making the search space un
   ExoPlanetPie_help.pdf) with a complete worked example, Kepler-88: mid-times, RVs, light curves, MCMC on
   Kaggle (54 222 steps; planets agree with Weiss et al. 2020 within 1 sigma; chain not formally converged
   because of the GP noise model), long-term dynamics and a blind perturber search that finds c.
-- Runs under WSL (Linux). A native Windows 11 version is the next task.
+- Runs under WSL (Linux); native Windows 11 support added the same day (WINDOWS.md), not yet tested on Windows.
 
 ## Next steps
 
-1. Native Windows 11 version (no WSL). Nested sampling (UltraNest or dynesty) as an alternative to the MCMC;
+1. Native Windows 11 version (no WSL): code changes done 2026-12-12 (see WINDOWS.md: spawn, stop file, launcher for a
+   frozen .exe, TTVFast wheel workflow); first test on real Windows pending. Nested sampling (UltraNest or dynesty) as an alternative to the MCMC;
    a simpler GP noise model for the light-curve mode (shared or fixed GP parameters).
 2. Finish the perturber search (step 2b above), then test on Kepler-88 (b transiting, c non-transiting;
    published solution by Nesvorny et al. 2013) with the mid-times from exoplanetpie.

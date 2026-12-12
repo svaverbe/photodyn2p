@@ -36,7 +36,7 @@ cd photodyn2p
 python -m pip install -r requirements.txt
 ```
 
-On Windows, run it in WSL (Windows 11 shows the GUI windows directly).
+On Windows, run it in WSL (Windows 11 shows the GUI windows directly) or natively (see WINDOWS.md).
 
 ## Quick start
 
@@ -85,6 +85,11 @@ If you use photodyn2p, please cite it via its Zenodo record
 
 > Vanaverbeke, S. (2026). photodyn2p: a TTV and photodynamical model for two planets, with a graphical user
 > interface (version 1.1). Zenodo. https://doi.org/10.5281/zenodo.23921757
+
+## Windows
+
+photodyn runs on Linux, macOS and WSL; for native Windows 11 and for a frozen exoplanetpie (.exe) see
+[WINDOWS.md](WINDOWS.md).
 
 ## License
 

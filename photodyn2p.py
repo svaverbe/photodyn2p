@@ -954,13 +954,59 @@ def close_pool(pool):
         pool.join()
 
 
+def mp_context():
+    """Start method of the worker processes: fork on Linux and macOS (fast, workers inherit the model), spawn on
+    Windows (the only one there; the model is pickled to every worker). PHOTODYN_MP_START=spawn forces spawn
+    elsewhere too, to test the Windows behaviour on Linux."""
+    import multiprocessing as mp
+    method = os.environ.get("PHOTODYN_MP_START") or ("spawn" if sys.platform == "win32" else "fork")
+    return mp.get_context(method)
+
+
+def stop_requested():
+    """True when the window (or another program) asks to stop: the file named by PHOTODYN_STOP_FILE exists.
+    Works on every platform; on Windows there is no SIGTERM that a process can catch."""
+    f = os.environ.get("PHOTODYN_STOP_FILE")
+    return bool(f) and os.path.exists(f)
+
+
+def _parent_alive(pid):
+    if sys.platform == "win32":
+        import ctypes
+        k32 = ctypes.windll.kernel32
+        h = k32.OpenProcess(0x00100000, False, int(pid))            # SYNCHRONIZE
+        if not h:
+            return False
+        try:
+            return k32.WaitForSingleObject(h, 0) == 0x102            # WAIT_TIMEOUT: still running
+        finally:
+            k32.CloseHandle(h)
+    try:
+        os.kill(int(pid), 0)
+        return True
+    except OSError:
+        return False
+
+
+def watch_parent(pid, every=3.0):
+    """Ends this process when the process `pid` (the perturber search that started it) no longer exists. On Linux
+    PR_SET_PDEATHSIG does this already; this thread covers Windows and macOS."""
+    import threading
+
+    def run():
+        while True:
+            time.sleep(every)
+            if not _parent_alive(pid):
+                print("aborted: the perturber search that started this run has ended", flush=True)
+                os._exit(1)
+    threading.Thread(target=run, daemon=True).start()
+
+
 def make_pool(nproc, prob, x_full=None, idx=None):
     if nproc <= 1:
         _init_worker(prob, x_full, idx)
         return None
-    import multiprocessing as mp
-    return mp.get_context("fork" if sys.platform != "win32" else "spawn").Pool(
-        nproc, initializer=_init_pool_worker, initargs=(prob, x_full, idx))
+    return mp_context().Pool(nproc, initializer=_init_pool_worker, initargs=(prob, x_full, idx))
 
 
 # ===========================================================================
@@ -1446,9 +1492,7 @@ def run_prefit(prob, out, nproc=1):
             print(f"  [note] {ck_path} belongs to other parameters; new search")
     pool = None
     if nproc > 1:
-        import multiprocessing as mp
-        pool = mp.get_context("fork" if sys.platform != "win32" else "spawn").Pool(
-            nproc, initializer=_init_prefit_worker, initargs=(pre,))
+        pool = mp_context().Pool(nproc, initializer=_init_prefit_worker, initargs=(pre,))
     results = []
     try:
         kw = dict(popsize=int(sc["popsize"]), init=init, strategy=sc.get("strategy", "best1bin"),
@@ -1476,6 +1520,10 @@ def run_prefit(prob, out, nproc=1):
         t0 = time.time()
         for gen in range(gen0, maxiter):
             next(solver)
+            if stop_requested():
+                np.savez(ck_path, population=solver._scale_parameters(solver.population),
+                         energies=solver.population_energies, generation=gen + 1, names=np.array(pre.names))
+                sys.exit(f"aborted (stop requested) after generation {gen + 1}; checkpoint saved")
             if (gen + 1) % 5 == 0 or gen + 1 == maxiter:
                 np.savez(ck_path, population=solver._scale_parameters(solver.population),
                          energies=solver.population_energies, generation=gen + 1, names=np.array(pre.names))
@@ -1637,6 +1685,8 @@ def optimize(prob, x, free=None, maxiter=200, label="", pool=None, central=False
 
     def progress(_u):                               # a line every 10 iterations, so a long step shows it is alive
         nit[0] += 1
+        if stop_requested():
+            sys.exit(f"aborted (stop requested) during {label}")
         if nit[0] % 10 == 0:
             el = time.time() - t0
             print(f"  {label}: iteration {nit[0]}/{maxiter}  lnP {-best[0]:.1f}  ({el:.0f} s, "
@@ -1856,7 +1906,7 @@ def run_mcmc(prob, x_ml, out, nproc):
         except ValueError:                  # not in the main thread
             old_handler = None
         for k, _ in enumerate(sam.sample(initial, iterations=n_yield, thin_by=thin_by, progress=False)):
-            if stop["now"]:
+            if stop["now"] or stop_requested():
                 print(f"  stop requested: the MCMC ends after {(k + 1) * thin_by} steps of this run; "
                       "analysing the chain so far", flush=True)
                 break
@@ -2302,6 +2352,8 @@ def main(argv=None):
                 ctypes.CDLL(None, use_errno=True).prctl(1, int(signal.SIGTERM))      # PR_SET_PDEATHSIG
             except (OSError, AttributeError):
                 pass
+        else:
+            watch_parent(parent)
         if str(os.getppid()) != parent:
             sys.exit("aborted: the perturber search that started this run has ended")
 

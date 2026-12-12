@@ -113,13 +113,25 @@ _CHILD_LOCK = threading.Lock()
 _STOPPING = False
 
 
+def core_cmd(*args):
+    """Command that runs photodyn2p.py (next to this file) with `args`; also inside a frozen exoplanetpie."""
+    script = os.path.join(HERE, "photodyn2p.py")
+    try:
+        if HERE not in sys.path:
+            sys.path.insert(0, HERE)
+        import photodyn_launch
+        return photodyn_launch.command_list(script, args)
+    except ImportError:
+        return [sys.executable, script, *[str(x) for x in args]]
+
+
 def run_child(args, capture=False):
     """Run photodyn2p.py as a sub-process that stops together with this search: stop_children() terminates it on
     SIGTERM, and on Linux it also gets SIGTERM when this process dies (PHOTODYN_PARENT_PID, see photodyn2p.py)."""
     env = dict(os.environ, PHOTODYN_PARENT_PID=str(os.getpid()))
     kw = dict(stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True) if capture else {}
     with _CHILD_LOCK:
-        if _STOPPING:
+        if _STOPPING or stop_requested():
             raise SystemExit("perturber search stopped")
         p = subprocess.Popen(args, env=env, **kw)
         _CHILDREN.add(p)
@@ -131,14 +143,22 @@ def run_child(args, capture=False):
     return subprocess.CompletedProcess(args, p.returncode, out or "", err or "")
 
 
-def stop_children(timeout=10.0):
-    """Terminate all running sub-processes (they close their own worker pools), kill those that do not stop."""
+def stop_children(timeout=10.0, wait_first=0.0):
+    """Terminate all running sub-processes (they close their own worker pools), kill those that do not stop.
+    wait_first: seconds to let them end by themselves first (after a stop file, which they also see)."""
     global _STOPPING
     with _CHILD_LOCK:
         _STOPPING = True
         kids = list(_CHILDREN)
+    t_wait = time.time() + wait_first
     for p in kids:
-        p.terminate()
+        try:
+            p.wait(max(0.0, t_wait - time.time()))
+        except subprocess.TimeoutExpired:
+            pass
+    for p in kids:
+        if p.poll() is None:
+            p.terminate()
     t_end = time.time() + timeout
     for p in kids:
         try:
@@ -146,6 +166,23 @@ def stop_children(timeout=10.0):
         except subprocess.TimeoutExpired:
             p.kill()
     return len(kids)
+
+
+def stop_requested():
+    """The window asks to stop: the file named by PHOTODYN_STOP_FILE exists (works on Windows too). The
+    photodyn2p.py sub-processes inherit the variable and stop by themselves."""
+    f = os.environ.get("PHOTODYN_STOP_FILE")
+    return bool(f) and os.path.exists(f)
+
+
+def _watch_stop(every=2.0):
+    def run():
+        while not stop_requested():
+            time.sleep(every)
+        n = stop_children(timeout=10.0, wait_first=30.0)   # the sub-processes see the same file and end themselves
+        print(f"\nperturber search stopped (stop requested); {n} sub-process(es) ended", flush=True)
+        os._exit(1)
+    threading.Thread(target=run, daemon=True).start()
 
 
 def _on_sigterm(*_):
@@ -203,8 +240,7 @@ def run_candidate(cfg_path, cfg, pert, cand, k, outroot, a, stage="screen", npro
     cp = os.path.join(od, "config.json")
     json.dump(c, open(cp, "w"), indent=2)
     t0 = time.time()
-    r = run_child([sys.executable, os.path.join(HERE, "photodyn2p.py"), cp, "--prefit-only",
-                   "--nproc", str(nproc or a.nproc)], capture=True)
+    r = run_child(core_cmd(cp, "--prefit-only", "--nproc", str(nproc or a.nproc)), capture=True)
     res = dict(cand, outdir=od, seconds=round(time.time() - t0, 1), total=None, ecc_box=ecc or None,
                seed=c["search"]["seed"])
     if geometry is not None and stage == "grid":
@@ -271,6 +307,7 @@ def main():
     ap.add_argument("--outdir", default="perturber_search")
     a = ap.parse_args()
     signal.signal(signal.SIGTERM, _on_sigterm)
+    _watch_stop()
 
     cfg = P2.load_config(a.config)
     pl = {p["name"]: p for p in cfg["planets"]}
@@ -397,9 +434,9 @@ def main():
     if a.ml and ok:
         od = os.path.join(a.outdir, "ml")
         print(f"\nmaximum-likelihood fit from best_start.json -> {od}", flush=True)
-        run_child([sys.executable, os.path.join(HERE, "photodyn2p.py"), os.path.join(ok[0]["outdir"], "config.json"),
-                        "--start-json", os.path.abspath(os.path.join(a.outdir, "best_start.json")),
-                        "--outdir", os.path.abspath(od), "--no-mcmc", "--nproc", str(a.nproc)])
+        run_child(core_cmd(os.path.join(ok[0]["outdir"], "config.json"),
+                           "--start-json", os.path.abspath(os.path.join(a.outdir, "best_start.json")),
+                           "--outdir", os.path.abspath(od), "--no-mcmc", "--nproc", str(a.nproc)))
 
 
 def screen(a, cfg, cands, unit):
