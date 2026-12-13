@@ -29,6 +29,7 @@ os.environ.setdefault("OMP_NUM_THREADS", "1")
 import argparse
 import copy
 import json
+import re
 import sys
 import time
 from collections import Counter, OrderedDict
@@ -84,7 +85,11 @@ DEFAULT_CONFIG = {
                                        #  "search_jitter": 10.0}
     "photometry": None,                # {"csv":..., "residuals_csv":..., "segments": null, "trend": "ignore"|"multiply", "gp": true,
                                        #  "prot_bounds": [4, 20], "lnq0_min": -2.302585, "dilution": "fixed"|"free",
-                                       #  "gp_start": {...}}
+                                       #  "gp_start": {...},
+                                       #  "gp_share": "segment"|"all": GP parameters (sigma, P_rot, Q0, dQ, f) per
+                                       #     segment, or one set for all segments ("gp_ln_sig", ...); jitter and F0
+                                       #     stay per segment,
+                                       #  "gp_fix": {"ln_dQ": 0.0, ...}: GP parameters held fixed (not fitted)}
     # prefit (as toi3686_ttv_prefit.py): DE + polishing on a cheap objective; b/cos i, dOm, M*, R* fixed
     "search": {"enabled": True, "popsize": 15, "maxiter": 400, "seed": 1, "strategy": "best1bin",
                "phase_window": 0.15, "init_json": [], "checkpoint": "prefit_checkpoint.npz", "top": 10,
@@ -123,6 +128,7 @@ DEFAULT_PLANET = {
     "phot_term": False,                # prefit: template of this planet on the residual photometry
 }
 SEG_KEYS = ["ln_sig", "ln_Prot", "ln_Q0", "ln_dQ", "f_gp"]
+GP_SHARE_MODES = ("segment", "all")
 
 
 def merge(default, user):
@@ -597,12 +603,22 @@ class Problem:
             print(f"  RVs: {len(self.rv.t)} points, instruments {self.rv.instruments}"
                   f"{' (with GP)' if self.rv.use_gp else ''}")
         self.segments = []
+        self.gp_share, self.gp_fix = "segment", {}
         phc = cfg.get("photometry") or {}
         if self.mode == "photodyn":
             segs = load_photometry(resolve(cfg, phc["csv"]), phc.get("segments"), phc.get("trend", "ignore"))
             self.segments = [Segment(s, bool(phc.get("gp", True))) for s in segs]
+            self.gp_share = str(phc.get("gp_share", "segment"))
+            if self.gp_share not in GP_SHARE_MODES:
+                raise SystemExit(f"photometry.gp_share = {self.gp_share!r}: use one of {GP_SHARE_MODES}")
+            self.gp_fix = {k: float(v) for k, v in (phc.get("gp_fix") or {}).items()}
+            bad = [k for k in self.gp_fix if k not in SEG_KEYS]
+            if bad:
+                raise SystemExit(f"photometry.gp_fix: unknown GP parameter(s) {bad}; use {SEG_KEYS}")
             print(f"  photometry: {sum(len(s.t) for s in self.segments)} points in segments "
-                  f"{[s.seg for s in self.segments]}{' (GP per segment)' if phc.get('gp', True) else ''}")
+                  f"{[s.seg for s in self.segments]}"
+                  f"{(' (GP shared by all segments)' if self.gp_share == 'all' else ' (GP per segment)') if phc.get('gp', True) else ''}"
+                  f"{(' fixed: ' + ', '.join(f'{k} = {v:g}' for k, v in self.gp_fix.items())) if self.gp_fix and phc.get('gp', True) else ''}")
 
         # --- tijdvenster ------------------------------------------------------------
         tmin, tmax = [], []
@@ -679,15 +695,27 @@ class Problem:
             pb = phc.get("prot_bounds", [4.0, 20.0])
             lnq0_min = float(phc.get("lnq0_min", np.log(0.1)))
             gstart = phc.get("gp_start") or {}
+            gp_box = {"ln_sig": (np.log(0.1), np.log(50.0), np.log(7.0)),
+                      "ln_Prot": (np.log(pb[0]), np.log(pb[1]), np.log(np.sqrt(pb[0] * pb[1]))),
+                      "ln_Q0": (lnq0_min, 5.0, 2.5), "ln_dQ": (-10.0, 10.0, 0.0), "f_gp": (0.001, 1.0, 0.3)}
+            fixed = self.gp_fix
+            if self.gp_share == "all" and any(s.use_gp for s in self.segments):
+                # one set for all segments; start: "all" in gp_start, else the median of the per-segment starts
+                g_all = gstart.get("all", {})
+                for k in SEG_KEYS:
+                    if k in fixed:
+                        continue
+                    lo, hi, d0 = gp_box[k]
+                    per = [gstart[str(s.seg)][k] for s in self.segments
+                           if str(s.seg) in gstart and k in gstart[str(s.seg)]]
+                    add("gp_" + k, lo, hi, g_all.get(k, float(np.median(per)) if per else d0))
             for s in self.segments:
                 g = gstart.get(str(s.seg), {})
-                if s.use_gp:
-                    add("s%d_ln_sig" % s.seg, np.log(0.1), np.log(50.0), g.get("ln_sig", np.log(7.0)))
-                    add("s%d_ln_Prot" % s.seg, np.log(pb[0]), np.log(pb[1]),
-                        g.get("ln_Prot", np.log(np.sqrt(pb[0] * pb[1]))))
-                    add("s%d_ln_Q0" % s.seg, lnq0_min, 5.0, g.get("ln_Q0", 2.5))
-                    add("s%d_ln_dQ" % s.seg, -10.0, 10.0, g.get("ln_dQ", 0.0))
-                    add("s%d_f_gp" % s.seg, 0.001, 1.0, g.get("f_gp", 0.3))
+                if s.use_gp and self.gp_share == "segment":
+                    for k in SEG_KEYS:
+                        if k not in fixed:
+                            lo, hi, d0 = gp_box[k]
+                            add("s%d_%s" % (s.seg, k), lo, hi, g.get(k, d0))
                 add("s%d_ln_jit" % s.seg, np.log(1e-3), np.log(10.0), g.get("ln_jit", np.log(0.05)))
                 add("s%d_F0" % s.seg, -30.0, 30.0, g.get("F0", 0.0))
                 if phc.get("dilution", "fixed") == "free":
@@ -851,10 +879,20 @@ class Problem:
 
     def rv_ln_Prot(self, p):
         s = self.rv_shared_prot_seg()
-        return p["s%d_ln_Prot" % s] if s is not None else p["rv_ln_Prot"]
+        if s is None:
+            return p["rv_ln_Prot"]
+        return self.gp_value(p, next(seg for seg in self.segments if seg.seg == s), "ln_Prot")
+
+    def gp_value(self, p, seg, k):
+        """Value of GP parameter k (one of SEG_KEYS) for a segment: fixed, shared by all segments, or its own."""
+        if k in self.gp_fix:
+            return self.gp_fix[k]
+        if self.gp_share == "all":
+            return p.get("gp_" + k)
+        return p.get("s%d_%s" % (seg.seg, k))
 
     def seg_pars(self, p, seg):
-        sp = {k: p.get("s%d_%s" % (seg.seg, k)) for k in SEG_KEYS}
+        sp = {k: self.gp_value(p, seg, k) for k in SEG_KEYS}
         sp["ln_jit"] = p["s%d_ln_jit" % seg.seg]
         sp["F0"] = p["s%d_F0" % seg.seg]
         sp["D"] = p.get("s%d_D" % seg.seg, 1.0)
@@ -2053,6 +2091,15 @@ def apply_start(prob, x, path, cfg, quiet=False):
             print(f"  [warning] t_start of the start file ({t_st:.5f}) differs from this run "
                   f"({prob.t_start:.5f}): osculating elements hold at their own t_start; set the same t_start in the "
                   "configuration for an exact transfer")
+    # a start file of a run with the GP per segment used for shared GP parameters (median), and the reverse
+    for k in SEG_KEYS:
+        per = [v for n, v in st.items() if re.fullmatch(r"s\d+_" + k, n) and isinstance(v, (int, float))]
+        if "gp_" + k in prob.names and "gp_" + k not in st and per:
+            st["gp_" + k] = float(np.median(per))
+        if "gp_" + k in st:
+            for n in prob.names:
+                if re.fullmatch(r"s\d+_" + k, n) and n not in st:
+                    st[n] = st["gp_" + k]
     for k, v in st.items():
         if k in prob.names and isinstance(v, (int, float)):
             i = prob.idx(k)

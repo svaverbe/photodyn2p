@@ -7918,7 +7918,7 @@ a.anchor-link {
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=1a81ef50">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=91310199">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -7957,6 +7957,8 @@ a.anchor-link {
 <ul>
 <li><strong>Add downloaded light curves...</strong> : choose the light curves downloaded in STEP 1 (in <code>&lt;rawFilesFolder&gt;/&lt;star&gt;_download_data/</code>). Each TESS sector or Kepler quarter becomes a <em>segment</em> with its own noise model. Several files of one quarter are combined (Kepler short cadence comes per month), but files that overlap in time (the same data at two cadences, e.g. Kepler 60 s and 1800 s) are refused: choose the shortest cadence.</li>
 <li><strong>Gaussian process</strong> : models the stellar variability (spots) in each segment together with the transits, so the light curves do not need to be flattened first. Switch it off only for a quiet star.</li>
+<li><strong>GP parameters</strong> : <em>per segment</em> gives every segment (sector, quarter) its own five GP parameters; <em>shared by all segments</em> uses one set for the whole light curve (the star is the same in every segment), while the jitter and the offset F0 stay per segment. <em>Shared</em> is recommended, above all for the MCMC: for Kepler-88 it reduces 127 parameters to 62 at the same ln p (see the worked example).</li>
+<li><strong>fix dQ</strong> : holds ln dQ at 0 instead of fitting it; the data rarely constrain it.</li>
 <li><strong>Rotation period range</strong> : the range in which the rotation period of the star is searched (for the Gaussian process).</li>
 <li><strong>Dilution</strong> : <em>fixed</em> if no other star contributes light; <em>free</em> if the transits may be diluted by a nearby star (then give Rp/R* a good start value).</li>
 <li><strong>Window around transits [h]</strong> : only the points within this many hours of a measured mid-time are fitted (0 = the whole light curve). 2 to 3 transit durations on each side is enough and saves much time with short-cadence data.</li>
@@ -7993,7 +7995,7 @@ a.anchor-link {
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=9c2a0b50">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=cbe5e78c">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8148,7 +8150,7 @@ a.anchor-link {
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=2e7df74d">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=236bf51e">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8182,7 +8184,11 @@ a.anchor-link {
 </tr>
 <tr>
 <td><code>sN_ln_sig</code>, <code>sN_ln_Prot</code>, <code>sN_ln_Q0</code>, <code>sN_ln_dQ</code>, <code>sN_f_gp</code></td>
-<td>the Gaussian process (below)</td>
+<td>the Gaussian process of segment N (below), with <em>GP parameters : per segment</em></td>
+</tr>
+<tr>
+<td><code>gp_ln_sig</code>, <code>gp_ln_Prot</code>, <code>gp_ln_Q0</code>, <code>gp_ln_dQ</code>, <code>gp_f_gp</code></td>
+<td>the same, one set for all segments, with <em>GP parameters : shared by all segments</em></td>
 </tr>
 <tr>
 <td><code>sN_D</code></td>
@@ -8199,6 +8205,7 @@ a.anchor-link {
 <li><code>f_gp</code>: the relative amplitude of the oscillation at P_rot/2.</li>
 </ul>
 <p>celerite2 computes this likelihood in a time proportional to the number of points, which makes GPs on tens of thousands of points possible.</p>
+<p>These five parameters can be fitted per segment or shared by all segments (<em>GP parameters</em>), and ln dQ can be held at 0 (<em>fix dQ</em>). In the configuration: <code>photometry.gp_share</code> = <code>"segment"</code> or <code>"all"</code>, and <code>photometry.gp_fix</code> = <code>{"ln_dQ": 0.0}</code> (any of the five can be fixed this way). A start file of a fit with the GP per segment can start a fit with a shared GP: the shared parameters then start at the median of the segments, and the reverse also works.</p>
 <p><em>What the GP can determine.</em> With windows around the transits (below), each window covers only a day or less. For a slowly rotating star (Kepler-88: about 31 days) the variability within one window is then almost a straight line, so the GP acts mainly as a smooth local trend that sets the flux level around each transit. The rotation period is then hardly determined; this does not matter, as long as its range contains the true value. For a quiet star you can switch the GP off (<em>Gaussian process</em> unticked): each segment then has only F0 and the jitter. Compare the result with that of the fit with the GP.</p>
 <h3 id="Windows-around-the-transits">Windows around the transits<a class="anchor-link" href="#Windows-around-the-transits">¶</a></h3><p><em>Window around transits [h]</em> keeps only the light-curve points within that many hours of a measured mid-time (from the mid-time XML files of the transiting planets); 0 keeps the whole light curve. Short-cadence light curves are long (Kepler 60 s: about 130 000 points per quarter, TESS 20 s even more), and the time per evaluation grows with the number of points. A window of 2 to 3 transit durations on each side keeps the transit and enough baseline for the flux level and the trend. For Kepler-88 b (duration 3.65 h), +-12 h kept 58 471 of 643 900 points. The log reports this after <em>Write configuration</em>. A transit without a measured mid-time (for instance in a data gap, or a cycle that was left out in the transit fitter) falls outside the windows.</p>
 <h3 id="The-fit">The fit<a class="anchor-link" href="#The-fit">¶</a></h3><p>The fit uses the same stages as the mid-time fit: prefit (on the mid-times, see above; usually skipped with a <em>Start file</em>), ML and MCMC. Recommended:</p>
@@ -8306,7 +8313,7 @@ a.anchor-link {
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=9feef2fb">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=7da32df7">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8361,7 +8368,7 @@ a.anchor-link {
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=4d1873a4">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=f9d41baa">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8403,7 +8410,7 @@ python photodyn_cloud.py import results_output_ttv_mcmc.zip WORK_FOLDER</code></
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=d8bb1fbd">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=f96aba58">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8542,7 +8549,7 @@ python photodyn_cloud.py import results_output_ttv_mcmc.zip WORK_FOLDER</code></
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=212be207">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=b7de4209">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8580,12 +8587,12 @@ python photodyn_cloud.py import results_output_ttv_mcmc.zip WORK_FOLDER</code></
 <p>The parameters of the planets are therefore stable and usable, but their uncertainties carry the caveat of a chain that has not formally converged. More steps are not the answer: 50 tau would need about 265 000 steps, about nine more sessions.</p>
 <img alt="No description has been provided for this image" src="./help_figures/Kepler88_lc_mcmc_convergence.png"/>
 <p><em>Convergence of the light-curve MCMC (from <code>chain_diagnostics.txt</code>). (a) The estimated autocorrelation time grows in proportion to the number of steps and stays near N/10, far above the N/50 that the formal criterion requires. (b) The fraction of walkers that moved between two stored steps (21 steps apart) per block of about 3600 steps: after the burn-in the walkers move ever more slowly.</em></p>
-<p><strong>Simplifying the noise model.</strong> Most of the 127 parameters belong to the noise model, not to the planets: each of the 14 segments has its own Gaussian process (sigma, rotation period, Q0, dQ, mixing fraction f), jitter and offset F0, 98 parameters in all. Many of them are hardly constrained by the data: every ln_dQ fills its whole range (about +-6.5), and most ln_Q0 nearly so. These are exactly the slowest parameters. A simpler GP model would make the chain converge much faster, for example:</p>
+<p><strong>Simplifying the noise model.</strong> Most of the 127 parameters belong to the noise model, not to the planets: each of the 14 segments has its own Gaussian process (sigma, rotation period, Q0, dQ, mixing fraction f), jitter and offset F0, 98 parameters in all. Many of them are hardly constrained by the data: every ln_dQ fills its whole range (about +-6.5), and most ln_Q0 nearly so. These are exactly the slowest parameters. A simpler GP model makes the chain converge much faster; the window offers two options (<em>Light curves</em>):</p>
 <ul>
-<li>fix dQ (and Q0) of the rotation kernel instead of fitting them per segment;</li>
-<li>use one set of GP parameters (amplitude, rotation period, Q0) for all segments, with only the jitter and F0 per segment: about 30 noise parameters instead of 98;</li>
-<li>switch the GP off for segments in which its amplitude is negligible, or use a narrower window around the transits.</li>
+<li><em>GP parameters : shared by all segments</em>: one set of GP parameters for the whole light curve, with only the jitter and F0 per segment;</li>
+<li><em>fix dQ</em>: ln dQ held at 0.</li>
 </ul>
+<p>For Kepler-88, both options together leave 61 parameters instead of 127 (33 noise parameters instead of 98). Starting from the solution above, the ML fit with the shared GP reaches ln p = -52086.5, against -52086.1 with a GP per segment: 66 parameters fewer for a loss of 0.4 in ln p, so the data do not need a separate GP per segment (an AIC difference of about 130 in favour of the shared GP). Other simplifications: switch the GP off for segments in which its amplitude is negligible, or use a narrower window around the transits.</p>
 <p>The planetary parameters barely depend on these choices (the transits are short compared with the rotation period of the star, about 31 d), so the simplification costs little and should be tried first when an MCMC with light curves does not converge.</p>
 <h3 id="Results">Results<a class="anchor-link" href="#Results">¶</a></h3><table>
 <thead>
@@ -8739,7 +8746,7 @@ python photodyn_cloud.py import results_output_ttv_mcmc.zip WORK_FOLDER</code></
 <li>A mid-time fit of a single transiting planet determines its perturber well, but its own mass poorly: RVs or the light curves are needed.</li>
 <li>Near a resonance the MCMC can be slow (acceptance about 0.01). Run long chains, use the stability check and <code>chain_diagnostics.py</code>, and report when the formal criterion was not reached.</li>
 <li>The perturber search found c blind, with a clear margin over the alternatives (resonance on the other side, other resonances, inner perturbers).</li>
-<li>A light-curve MCMC with 127 parameters is a job for the cloud: two Kaggle sessions gave 54 200 steps, about four times more than a laptop in the same time. Even so the chain did not converge formally; its slowest parameters belonged to the noise model. Simplify the Gaussian processes before running longer chains.</li>
+<li>A light-curve MCMC with 127 parameters is a job for the cloud: two Kaggle sessions gave 54 200 steps, about four times more than a laptop in the same time. Even so the chain did not converge formally; its slowest parameters belonged to the noise model. Simplify the Gaussian processes (<em>GP parameters : shared by all segments</em>, <em>fix dQ</em>) before running longer chains.</li>
 <li>Osculating elements depend on the epoch: the osculating period of b at t_start is 10.933 d, its mean period 10.953 d.</li>
 </ul>
 </div>
@@ -8757,7 +8764,7 @@ python photodyn_cloud.py import results_output_ttv_mcmc.zip WORK_FOLDER</code></
 <li><strong>The orientation of the orbit of a non-transiting perturber is only partly determined.</strong> The <em>Thorough</em> search finds the mutual inclination, but not on which side the orbit is tilted (mirror solutions fit equally well). The mass found is reliable in the tested example; check it against RV estimates for real systems.</li>
 <li>The <em>Thorough</em> search assumes by default a mutual inclination of at most 15 degrees (compact systems are nearly flat). For a perturber that may be more strongly tilted, raise the limit under <em>Prior ranges</em> (longer run time).</li>
 <li>The MCMC gives reliable uncertainties only when its chain has converged; the mirror solutions of a non-transiting perturber (see above) are not both visited. Near a resonance the posterior can be a narrow, curved ridge on which the sampler moves slowly (acceptance about 0.01 for Kepler-88): chains of 10 000 or more steps are then needed, and the formal convergence criterion may not be reached. Use the stability check (<em>MCMC</em>).</li>
-<li><strong>In the light-curve mode most parameters belong to the noise model</strong> (a Gaussian process, jitter and offset per segment: 98 of the 127 parameters for Kepler-88). Many of them are barely constrained, and they make the MCMC slow; see <em>Simplifying the noise model</em> in the Kepler-88 example.</li>
+<li><strong>In the light-curve mode most parameters belong to the noise model</strong> (a Gaussian process, jitter and offset per segment: 98 of the 127 parameters for Kepler-88). Many of them are barely constrained, and they make the MCMC slow; use <em>GP parameters : shared by all segments</em> (see <em>Simplifying the noise model</em> in the Kepler-88 example).</li>
 <li>The perturber search always uses the mid-times (it would be far too slow on light curves).</li>
 <li><strong>A mid-time fit determines the mass of a transiting planet poorly when its perturber does not transit</strong>: that mass shows only through the TTVs it causes in the perturber, which are not observed. In Kepler-88 the mid-times fix the mass of the non-transiting planet c to about 2 %, but leave the mass of b uncertain by a factor of a few; with the RVs it is known to about 30 % (see <em>Worked example : Kepler-88</em>). The light-curve fit (transit shape, duration variations) adds information.</li>
 <li>Computations are long: a <em>Quick</em> perturber search takes about an hour on 8 cores, a <em>Thorough</em> one about 2.5 hours, and longer with more data, more planets or fewer cores.</li>
@@ -8801,7 +8808,6 @@ python photodyn_cloud.py import results_output_ttv_mcmc.zip WORK_FOLDER</code></
 <li>Several independent MCMC chains at the same time (e.g. in parallel cloud sessions), combined afterwards: faster, and a stronger convergence test.</li>
 <li>A parametrisation that straightens the curved ridge of near-resonant systems (for example the mass instead of its logarithm, which in a test made the sampler about 1.5 times faster for Kepler-88).</li>
 <li><strong>Nested sampling</strong> (UltraNest or dynesty) as an alternative to the MCMC. A nested sampler explores several separate solutions at once (for example the mirror solutions of a non-transiting perturber, or the different resonances found by the perturber search) and computes the Bayesian evidence, so that models can be compared directly: two planets against three, or a perturber at the 2:1 resonance against one at 3:2.</li>
-<li>A simpler noise model for the light-curve mode: Gaussian-process parameters shared by all segments, or fixed, as an option in the window.</li>
 </ul>
 </div>
 </div>

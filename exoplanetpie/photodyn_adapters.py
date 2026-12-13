@@ -260,7 +260,7 @@ def build_config(system, workdir):
                              rp, b, cosi (non-transiting), P_range or P_bounds),
       rv_file (optional), floor_min, mode ('ttv' or 'photodyn'), search (dict, optional), mcmc (dict, optional),
       photodyn mode: lightcurves (list of exoplanetpie light-curve CSV files), gp (bool), prot_bounds, dilution
-      ('fixed' or 'free'); optional start_json (its t_start is used, so that the elements are compatible),
+      ('fixed' or 'free'), gp_share ('segment' or 'all'), gp_fix ({GP parameter: value}, e.g. {'ln_dQ': 0.0}); optional start_json (its t_start is used, so that the elements are compatible),
       t_start / t_end / dt;
       prior ranges (optional): bounds = {parameter: [lo, hi]} (photodyn names, internal units), ecc_max,
       b_max, imut_max (upper bound [deg] of the mutual inclination of non-transiting planets; None = no bound).
@@ -342,7 +342,9 @@ def build_config(system, workdir):
         write_photodyn_photometry(lc, os.path.join(workdir, "photometry.csv"))
         cfg["photometry"] = dict(csv="photometry.csv", trend="ignore", gp=bool(system.get("gp", True)),
                                  prot_bounds=list(system.get("prot_bounds") or [1.0, 30.0]),
-                                 dilution=system.get("dilution", "fixed"))
+                                 dilution=system.get("dilution", "fixed"),
+                                 gp_share=system.get("gp_share", "segment"),
+                                 gp_fix=dict(system.get("gp_fix") or {}))
         # mid-times measured on the same light curves would count those transits twice
         cfg["midtimes"]["exclude_facility_in_photodyn"] = lightcurve_facility(system.get("lightcurves") or [])
     if system.get("rv_file"):

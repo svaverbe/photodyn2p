@@ -294,9 +294,24 @@ class PhotoDyn(QWidget):
             hb.addWidget(btn)
         lv.addLayout(hb)
         lf = QFormLayout()
-        self.lc_gp = QCheckBox("Gaussian process for the stellar variability (per segment)")
+        self.lc_gp = QCheckBox("Gaussian process for the stellar variability")
         self.lc_gp.setChecked(True)
         lf.addRow(self.lc_gp)
+        self.gp_share = QComboBox()
+        self.gp_share.addItem("per segment (sector or quarter)", "segment")
+        self.gp_share.addItem("shared by all segments", "all")
+        self.gp_share.setToolTip(
+            "Parameters of the Gaussian process (amplitude, rotation period, Q0, dQ, mixing fraction f).\n"
+            "Per segment: five parameters for every segment (14 segments = 70 parameters), which makes the MCMC slow.\n"
+            "Shared: one set for the whole light curve, since the star is the same; the jitter and the offset F0 stay\n"
+            "per segment. Recommended for the MCMC; the planets barely depend on this choice.")
+        lf.addRow("GP parameters", self.gp_share)
+        self.gp_fix_dq = QCheckBox("fix dQ (ln dQ = 0): the second harmonic as damped as the first")
+        self.gp_fix_dq.setToolTip("ln dQ is rarely constrained by the data (it spreads over its whole range in an "
+                                  "MCMC); fixing it removes one parameter (or one per segment).")
+        lf.addRow("", self.gp_fix_dq)
+        self.lc_gp.toggled.connect(self.gp_share.setEnabled)
+        self.lc_gp.toggled.connect(self.gp_fix_dq.setEnabled)
         self.prot_lo, self.prot_hi = self._dbl(1.0, 0.1, 100, 1), self._dbl(30.0, 0.2, 200, 1)
         lf.addRow("Rotation period range [d]", self._row(self.prot_lo, self.prot_hi))
         self.dilution = QComboBox()
@@ -731,6 +746,8 @@ class PhotoDyn(QWidget):
                 QMessageBox.warning(self, "Photodynamics", "Photodynamical mode: add at least one light curve.")
                 return None
             system.update(lightcurves=lcs, gp=self.lc_gp.isChecked(), dilution=self.dilution.currentText(),
+                          gp_share=self.gp_share.currentData(),
+                          gp_fix=({"ln_dQ": 0.0} if self.gp_fix_dq.isChecked() else {}),
                           prot_bounds=[self.prot_lo.value(), self.prot_hi.value()], lc_window_h=self.lc_window.value())
         wd = self._wd()
         try:
@@ -1029,6 +1046,7 @@ class PhotoDyn(QWidget):
                     rstar=[self.rstar.value(), self.rstar_s.value()], planets=rows, mode=self.current_mode(),
                     lightcurves=[self.lc_list.item(i).text() for i in range(self.lc_list.count())],
                     gp=self.lc_gp.isChecked(), prot=[self.prot_lo.value(), self.prot_hi.value()],
+                    gp_share=self.gp_share.currentData(), gp_fix_dq=self.gp_fix_dq.isChecked(),
                     dilution=self.dilution.currentText(), lc_window_h=self.lc_window.value(),
                     start=self.start.text(), start_seed=self.start_seed.isChecked(), rv=self.rv.text(),
                     rv_jitter=self.rv_jit.value(), floor=self.floor.value(), generations=self.gens.value(),
@@ -1055,6 +1073,8 @@ class PhotoDyn(QWidget):
         self.lc_list.clear()
         self.lc_list.addItems(d.get("lightcurves", []))
         self.lc_gp.setChecked(d.get("gp", True))
+        self.gp_share.setCurrentIndex(max(0, self.gp_share.findData(d.get("gp_share", "segment"))))
+        self.gp_fix_dq.setChecked(bool(d.get("gp_fix_dq", False)))
         self.prot_lo.setValue(d.get("prot", [1.0, 30.0])[0]); self.prot_hi.setValue(d.get("prot", [1.0, 30.0])[1])
         self.dilution.setCurrentText(d.get("dilution", "fixed"))
         self.lc_window.setValue(float(d.get("lc_window_h", 12.0)))
