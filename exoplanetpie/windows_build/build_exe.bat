@@ -32,8 +32,15 @@ rem the packages of exoplanetpie with pip: requirements.txt without ultranest (n
 rem need the Microsoft C++ Build Tools) and without the pinned PyInstaller (a newer one is installed below)
 python "%HERE%filter_requirements.py" "%EPP%\requirements.txt" "%HERE%requirements_build.txt" ultranest pyinstaller pyinstaller-hooks-contrib || exit /b 1
 python -m pip install -r "%HERE%requirements_build.txt" || exit /b 1
-rem ultranest as a ready-built package from conda-forge; its dependencies (numpy, scipy, h5py, ...) are already there
-call conda install -y -c conda-forge --no-deps ultranest || exit /b 1
+rem ultranest: the wheel of the GitHub workflow (ultranest-4.4.0-cp312-cp312-win_amd64.whl in this folder) if it
+rem is there, otherwise from conda-forge (slow to solve with an old conda); its dependencies are already installed
+set UNWHEEL=
+for %%W in ("%HERE%ultranest-*-cp312-cp312-win_amd64.whl") do set "UNWHEEL=%%~fW"
+if defined UNWHEEL (
+  python -m pip install --no-deps "%UNWHEEL%" || exit /b 1
+) else (
+  call conda install -y -c conda-forge --no-deps ultranest || exit /b 1
+)
 python -m pip install rebound celerite2 "%WHEEL%" || exit /b 1
 rem a recent PyInstaller: PYINSTALLER_SUPPRESS_SPLASH_SCREEN keeps the splash screen away from the photodyn runs
 python -m pip install --upgrade "pyinstaller>=6.18" pyinstaller-hooks-contrib || exit /b 1

@@ -1,9 +1,9 @@
-# Builds Windows wheels of ttvfast (the Python wrapper of TTVFast, PyPI 'ttvfast' 0.3.0), which PyPI only has
-# as source code. Needed to run photodyn natively on Windows and to build a frozen exoplanetpie (.exe) without
+# Builds Windows wheels of ttvfast (the Python wrapper of TTVFast, PyPI 'ttvfast' 0.3.0) and of ultranest 4.4.0
+# (used by exoplanetpie), which PyPI only has as source code. Needed to run photodyn natively on Windows and to build a frozen exoplanetpie (.exe) without
 # a C compiler. It runs by itself when this file is pushed to the branch nplanet (GitHub shows a manual
 # "Run workflow" button only for workflows that are on the default branch, main). Once the file is on main it
 # can also be started by hand: GitHub -> Actions -> "ttvfast Windows wheels" -> Run workflow.
-# The wheels appear as the artifact 'ttvfast-windows-wheels' of the run; install with
+# The wheels appear as the artifacts 'ttvfast-windows-wheels' and 'ultranest-windows-wheels' of the run; e.g.
 #     pip install ttvfast-0.3.0-cp311-cp311-win_amd64.whl
 name: ttvfast Windows wheels
 
@@ -20,6 +20,23 @@ on:
 jobs:
   wheels:
     runs-on: windows-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - package: ttvfast
+            version: "0.3.0"
+            # a quick physical check: two planets, the transit times must come out
+            test: >-
+              python -c "import ttvfast; from ttvfast import models;
+              p=[models.Planet(mass=3e-5, period=10.0, eccentricity=0.01, inclination=90, longnode=0, argument=0, mean_anomaly=0),
+              models.Planet(mass=1e-3, period=20.3, eccentricity=0.01, inclination=90, longnode=0, argument=0, mean_anomaly=90)];
+              r=ttvfast.ttvfast(p, 1.0, 0.0, 0.5, 400.0); pl,t=r['positions'][0],r['positions'][2]; n=sum(1 for a,b in zip(pl,t) if a==0 and b>-2); print('transits of b:', n); assert 38<=n<=41"
+          - package: ultranest
+            version: "4.4.0"
+            # the two compiled (Cython) modules must import
+            test: >-
+              python -c "import ultranest, ultranest.mlfriends, ultranest.stepfuncs; print('ultranest', ultranest.__version__)"
     steps:
       - uses: actions/setup-python@v5
         with:
@@ -27,21 +44,19 @@ jobs:
       - name: Download the source distribution
         shell: bash
         run: |
+          V="${{ matrix.version }}"
+          if [ "${{ matrix.package }}" = "ttvfast" ] && [ -n "${{ github.event.inputs.version }}" ]; then V="${{ github.event.inputs.version }}"; fi
           python -m pip install --upgrade pip cibuildwheel==2.22.0
-          python -m pip download "ttvfast==${{ github.event.inputs.version || '0.3.0' }}" --no-binary :all: --no-deps -d sdist
-          mkdir src && tar -xzf sdist/ttvfast-*.tar.gz -C src --strip-components=1
+          mkdir sdist
+          python -c "import json,urllib.request as u; d=json.load(u.urlopen('https://pypi.org/pypi/${{ matrix.package }}/'+'$V'+'/json')); f=[x for x in d['urls'] if x['packagetype']=='sdist'][0]; print(f['filename']); u.urlretrieve(f['url'], 'sdist/'+f['filename'])"
+          mkdir src && tar -xzf sdist/${{ matrix.package }}-*.tar.gz -C src --strip-components=1
       - name: Build the wheels (MSVC)
         env:
           CIBW_BUILD: "cp310-win_amd64 cp311-win_amd64 cp312-win_amd64 cp313-win_amd64"
           CIBW_TEST_REQUIRES: "numpy"
-          # a quick physical check: two planets, the transit times must come out
-          CIBW_TEST_COMMAND: >-
-            python -c "import ttvfast; from ttvfast import models;
-            p=[models.Planet(mass=3e-5, period=10.0, eccentricity=0.01, inclination=90, longnode=0, argument=0, mean_anomaly=0),
-            models.Planet(mass=1e-3, period=20.3, eccentricity=0.01, inclination=90, longnode=0, argument=0, mean_anomaly=90)];
-            r=ttvfast.ttvfast(p, 1.0, 0.0, 0.5, 400.0); pl,t=r['positions'][0],r['positions'][2]; n=sum(1 for a,b in zip(pl,t) if a==0 and b>-2); print('transits of b:', n); assert 38<=n<=41"
+          CIBW_TEST_COMMAND: ${{ matrix.test }}
         run: python -m cibuildwheel src --output-dir wheelhouse
       - uses: actions/upload-artifact@v4
         with:
-          name: ttvfast-windows-wheels
+          name: ${{ matrix.package }}-windows-wheels
           path: wheelhouse/*.whl

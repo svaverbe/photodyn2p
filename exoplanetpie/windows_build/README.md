@@ -1,9 +1,11 @@
 # Test build of exoplanetpie + photodyn for Windows (no Python needed on the test computer)
 
-1. **ttvfast wheel.** The GitHub workflow "ttvfast Windows wheels" runs by itself when its file is pushed to
+1. **Wheels of ttvfast and ultranest.** PyPI has both only as source code (compiling needs the Microsoft C++ Build
+   Tools). The GitHub workflow "ttvfast Windows wheels" builds them; it runs by itself when its file is pushed to
    `nplanet` (GitHub -> Actions; a manual *Run workflow* button appears only once the file is on `main`). When it
-   has finished, download the artifact `ttvfast-windows-wheels`, unzip it and put
-   `ttvfast-0.3.0-cp312-cp312-win_amd64.whl` in this folder.
+   has finished, download the artifacts `ttvfast-windows-wheels` and `ultranest-windows-wheels`, unzip them and put
+   `ttvfast-0.3.0-cp312-cp312-win_amd64.whl` and `ultranest-4.4.0-cp312-cp312-win_amd64.whl` in this folder.
+   (Without the ultranest wheel, `build_exe.bat` takes ultranest from conda-forge, which can be very slow.)
 2. **Build** (on the desktop, in an *Anaconda Prompt*, in this folder): `build_exe.bat`. The first time it creates the
    conda environment `epp_build` (Python 3.12, the packages of `requirements.txt`, rebound, celerite2, ttvfast,
    PyInstaller); this takes a while. Adjust `PHOTODYN` at the top of the file if photodyn2p.py is elsewhere.
