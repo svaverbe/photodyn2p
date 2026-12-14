@@ -1,6 +1,7 @@
 # Test build of exoplanetpie + photodyn for Windows (no Python needed on the test computer)
 
-1. **ttvfast wheel.** On GitHub: Actions -> "ttvfast Windows wheels" -> Run workflow (branch `nplanet`). When it
+1. **ttvfast wheel.** The GitHub workflow "ttvfast Windows wheels" runs by itself when its file is pushed to
+   `nplanet` (GitHub -> Actions; a manual *Run workflow* button appears only once the file is on `main`). When it
    has finished, download the artifact `ttvfast-windows-wheels`, unzip it and put
    `ttvfast-0.3.0-cp312-cp312-win_amd64.whl` in this folder.
 2. **Build** (on the desktop, in an *Anaconda Prompt*, in this folder): `build_exe.bat`. The first time it creates the
