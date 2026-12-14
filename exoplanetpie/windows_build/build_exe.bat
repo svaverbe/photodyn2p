@@ -28,11 +28,16 @@ call conda env list | findstr /B /C:"%ENVNAME% " >nul
 if errorlevel 1 call conda create -y -n %ENVNAME% python=3.12 || exit /b 1
 call conda activate %ENVNAME% || exit /b 1
 python -m pip install --upgrade pip
-python -m pip install -r "%EPP%\requirements.txt" || exit /b 1
+rem the packages of exoplanetpie with pip: requirements.txt without ultranest (no Windows wheel on PyPI; pip would
+rem need the Microsoft C++ Build Tools) and without the pinned PyInstaller (a newer one is installed below)
+python "%HERE%filter_requirements.py" "%EPP%\requirements.txt" "%HERE%requirements_build.txt" ultranest pyinstaller pyinstaller-hooks-contrib || exit /b 1
+python -m pip install -r "%HERE%requirements_build.txt" || exit /b 1
+rem ultranest as a ready-built package from conda-forge; its dependencies (numpy, scipy, h5py, ...) are already there
+call conda install -y -c conda-forge --no-deps ultranest || exit /b 1
 python -m pip install rebound celerite2 "%WHEEL%" || exit /b 1
 rem a recent PyInstaller: PYINSTALLER_SUPPRESS_SPLASH_SCREEN keeps the splash screen away from the photodyn runs
 python -m pip install --upgrade "pyinstaller>=6.18" pyinstaller-hooks-contrib || exit /b 1
-python -c "import ttvfast, rebound, batman, celerite2, emcee, h5py, PySide6; print('packages OK')" || exit /b 1
+python -c "import ttvfast, rebound, batman, celerite2, emcee, h5py, PySide6, ultranest; print('packages OK')" || exit /b 1
 
 rem --- 2. PyInstaller --------------------------------------------------------------------------------------------
 pyinstaller --noconfirm --clean --distpath "%HERE%dist" --workpath "%HERE%build" "%HERE%ExoPlanetPie_photodyn.spec" || exit /b 1
