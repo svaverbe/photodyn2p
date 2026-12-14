@@ -61,8 +61,10 @@ for %%F in (photodyn2p.py perturber_search.py photodyn_dynamics.py chain_diagnos
 rem the small synthetic example of the help page (Example : a planet with a hidden perturber)
 if exist "%PHOTODYN%\exoplanetpie\test_data" xcopy /E /I /Q /Y "%PHOTODYN%\exoplanetpie\test_data" "%OUT%\photodyn\test_data" >nul
 
-rem --- 5. zip for the laptop ------------------------------------------------------------------------------------
+rem --- 5. zip for the laptop (skipped with: build_exe.bat nozip) --------------------------------------------------
+if /I "%~1"=="nozip" goto :done
 powershell -NoProfile -Command "Compress-Archive -Force -Path '%OUT%' -DestinationPath '%HERE%dist\ExoPlanetPie_test.zip'"
+:done
 echo.
 echo Done: %OUT%\ExoPlanetPie.exe
 echo       %HERE%dist\ExoPlanetPie_test.zip
