@@ -62,6 +62,7 @@ mkdir "%OUT%\photodyn" 2>nul
 for %%F in (photodyn2p.py perturber_search.py photodyn_dynamics.py chain_diagnostics.py photodyn_launch.py) do copy /Y "%PHOTODYN%\%%F" "%OUT%\photodyn\" >nul
 rem the small synthetic example of the help page (Example : a planet with a hidden perturber)
 if exist "%PHOTODYN%\exoplanetpie\test_data" xcopy /E /I /Q /Y "%PHOTODYN%\exoplanetpie\test_data" "%OUT%\photodyn\test_data" >nul
+for %%F in (rv.dat truth.json) do copy /Y "%PHOTODYN%\examples_nplanet\example_2p_hidden\%%F" "%OUT%\photodyn\test_data\" >nul
 
 rem --- 5. zip for the laptop (skipped with: build_exe.bat nozip) --------------------------------------------------
 if /I "%~1"=="nozip" goto :done
