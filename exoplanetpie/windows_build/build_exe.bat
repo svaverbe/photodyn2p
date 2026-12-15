@@ -44,7 +44,9 @@ if defined UNWHEEL (
 python -m pip install rebound celerite2 "%WHEEL%" || exit /b 1
 rem a recent PyInstaller: PYINSTALLER_SUPPRESS_SPLASH_SCREEN keeps the splash screen away from the photodyn runs
 python -m pip install --upgrade "pyinstaller>=6.18" pyinstaller-hooks-contrib || exit /b 1
-python -c "import ttvfast, rebound, batman, celerite2, emcee, h5py, PySide6, ultranest; print('packages OK')" || exit /b 1
+rem eleanor 2.0.5 does not import with photutils 2.x: change its imports
+python "%HERE%patch_eleanor.py" || exit /b 1
+python -c "import ttvfast, rebound, batman, celerite2, emcee, h5py, PySide6, ultranest, eleanor; print('packages OK')" || exit /b 1
 
 rem --- 2. PyInstaller --------------------------------------------------------------------------------------------
 pyinstaller --noconfirm --clean --distpath "%HERE%dist" --workpath "%HERE%build" "%HERE%ExoPlanetPie_photodyn.spec" || exit /b 1
