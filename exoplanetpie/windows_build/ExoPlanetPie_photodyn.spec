@@ -16,10 +16,11 @@ hidden = ["ExoPlanetPie", "photodyn_launch", "photodyn_cloud", "photodyn_adapter
           "matplotlib.backends.backend_agg", "matplotlib.backends.backend_pdf"]
 datas, binaries = [], []
 # packages that read data files of their own (passbands, model grids, configuration, templates) or load
-# sub-modules dynamically: collect everything of them. exotethys needs its passband files at start-up.
+# sub-modules dynamically: collect everything of them. exotethys needs its passband files at start-up,
+# photutils its CITATION.rst (read at import, via eleanor).
 for pkg in ("rebound", "ttvfast", "batman", "celerite2", "emcee", "corner",
             "exotethys", "lightkurve", "astroquery", "transitleastsquares", "wotan", "ultranest", "arviz",
-            "celerite", "lmfit", "uncertainties"):
+            "celerite", "lmfit", "uncertainties", "photutils", "eleanor", "tess_stars2px"):
     try:
         d, b, h = collect_all(pkg)
         datas += d
