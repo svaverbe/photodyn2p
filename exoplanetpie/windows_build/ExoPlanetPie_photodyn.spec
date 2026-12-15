@@ -8,7 +8,7 @@ EPP = os.path.abspath(os.path.join(SPECPATH, ".."))          # the exoplanetpie 
 
 # photodyn runs its scripts (photodyn2p.py, perturber_search.py, ...) from the folder 'photodyn' next to the .exe;
 # PyInstaller cannot see their imports, so they are listed here
-hidden = ["photodyn_launch", "photodyn_cloud", "photodyn_adapters", "PhotoDyn",
+hidden = ["ExoPlanetPie", "photodyn_launch", "photodyn_cloud", "photodyn_adapters", "PhotoDyn",
           "ttvfast", "ttvfast._ttvfast", "batman", "celerite2", "celerite2.driver", "emcee", "emcee.backends",
           "h5py", "rebound", "corner", "concurrent.futures",
           "scipy.optimize", "scipy.optimize._differentialevolution", "scipy.special", "scipy.stats",
@@ -28,7 +28,9 @@ for pkg in ("rebound", "ttvfast", "batman", "celerite2", "emcee", "corner",
     except Exception as e:                                   # a package that is not installed: reported, not fatal
         print(f"collect_all({pkg}) failed: {e}")
 
-a = Analysis([os.path.join(EPP, "ExoPlanetPie.py")],
+# the entry point is epp_main.py (this folder): it starts in the folder of the .exe, runs ExoPlanetPie.py and writes
+# an error at start-up to ExoPlanetPie_error.txt
+a = Analysis([os.path.join(SPECPATH, "epp_main.py")],
              pathex=[EPP],
              binaries=binaries,
              datas=datas,

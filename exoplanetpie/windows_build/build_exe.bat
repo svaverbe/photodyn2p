@@ -53,7 +53,7 @@ rem --- 3. files that exoplanetpie reads next to the program -------------------
 set OUT=%HERE%dist\ExoPlanetPie
 for %%F in ("%EPP%\help_*.html" "%EPP%\*.ini" "%EPP%\*.ico" "%EPP%\*.png" "%EPP%\ExoPlanetPie_help.pdf") do copy /Y %%F "%OUT%\" >nul
 for %%D in (ui help_figures data figures exotethys limbdarkening planets) do if exist "%EPP%\%%D" xcopy /E /I /Q /Y "%EPP%\%%D" "%OUT%\%%D" >nul
-for %%D in (1_RawFiles 2_MidtimesFiles 3_MidTimes 4_TTVFitter) do if not exist "%OUT%\%%D" mkdir "%OUT%\%%D"
+for %%D in (1_RawFiles 2_MidtimesFiles 3_MidTimes 4_TTVFitter f_fitResults HOPS NASA\Raw) do if not exist "%OUT%\%%D" mkdir "%OUT%\%%D"
 
 rem --- 4. the photodyn scripts, in the folder 'photodyn' next to the program ------------------------------------
 mkdir "%OUT%\photodyn" 2>nul
