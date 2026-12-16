@@ -1,7 +1,7 @@
 # exoplanetpie with photodyn under WSL (recommended for heavy photodyn work)
 
 The photodyn module runs fastest under Linux. On Windows 11 that is WSL (Windows Subsystem for Linux), which also
-shows the program's windows on the Windows desktop. In a test on 4 cores the perturber search ran 4-5 times
+shows the program's windows on the Windows desktop. In our tests the perturber search ran several times
 faster under Linux than in the Windows .exe. The .exe stays the simple choice for users without Python.
 
 ## 1. WSL and Ubuntu (once)
