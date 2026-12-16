@@ -36,7 +36,8 @@ cd photodyn2p
 python -m pip install -r requirements.txt
 ```
 
-On Windows, run it in WSL (Windows 11 shows the GUI windows directly) or natively (see WINDOWS.md).
+On Windows, run it in WSL (Windows 11 shows the GUI windows directly) or natively (see WINDOWS.md). To install
+exoplanetpie with the photodyn module in WSL in one step, see exoplanetpie/WSL_INSTALL.md (script setup_wsl.sh).
 
 ## Quick start
 

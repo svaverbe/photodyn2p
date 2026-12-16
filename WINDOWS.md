@@ -4,6 +4,9 @@ photodyn and its exoplanetpie module were developed under WSL (Linux). This page
 they also run natively on Windows, and how to include them in a frozen exoplanetpie (a PyInstaller .exe for
 users without Python).
 
+For heavy photodyn work (perturber search *Thorough*, light-curve fits, MCMC) WSL is faster; a one-step
+installation is described in exoplanetpie/WSL_INSTALL.md.
+
 ## What differs on Windows, and what the code now does
 
 | Topic | Linux / WSL | Windows | In the code |
