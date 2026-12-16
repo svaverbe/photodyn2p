@@ -94,6 +94,18 @@ def describe_param(name, ref, tags):
     return name, "", ln
 
 
+
+def physical_cores():
+    """Default number of processes: the physical cores (hyper-threads give little for this CPU-bound work)."""
+    try:
+        import psutil
+        n = psutil.cpu_count(logical=False)
+    except Exception:
+        n = None
+    if not n:
+        n = max(1, (os.cpu_count() or 2) // 2)
+    return max(1, int(n))
+
 class PriorDialog(QDialog):
     """Prior ranges of all fit parameters: the general limits (eccentricity, impact parameter, mutual inclination of
     non-transiting planets) and a table with the box of every parameter (empty = photodyn default). Masses are set
@@ -357,7 +369,7 @@ class PhotoDyn(QWidget):
         self.ml_restarts.setToolTip("Maximum number of restarts after step 2 (each with a more accurate gradient). The "
                                     "restarts stop earlier when ln p improves by less than 0.05.")
         f.addRow("ML iterations per step, restarts", self._row(self.ml_iter, self.ml_restarts))
-        self.nproc = QSpinBox(); self.nproc.setRange(1, 128); self.nproc.setValue(max(1, (os.cpu_count() or 2) - 1))
+        self.nproc = QSpinBox(); self.nproc.setRange(1, 128); self.nproc.setValue(physical_cores())
         f.addRow("Processes", self.nproc)
         self.search_mode = QComboBox()
         for key, text, _args, tip in SEARCH_MODES:
