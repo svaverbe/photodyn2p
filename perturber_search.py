@@ -227,6 +227,9 @@ def run_candidate(cfg_path, cfg, pert, cand, k, outroot, a, stage="screen", npro
     od = os.path.join(outroot, subdir or
                       f"{tag}{k:02d}_{cand['resonance'].replace(':', '-')}_{cand['side']}_{cand['sign']}")
     os.makedirs(od, exist_ok=True)
+    ck = os.path.join(od, "prefit_checkpoint.npz")     # a checkpoint of an earlier search would be resumed: start anew
+    if os.path.isfile(ck):
+        os.remove(ck)
     c["outdir"] = os.path.abspath(od)
     base = os.path.dirname(os.path.abspath(cfg_path))
     for p in c["planets"]:                       # make data paths absolute (the candidate config lives elsewhere)

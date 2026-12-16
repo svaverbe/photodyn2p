@@ -1542,6 +1542,9 @@ def run_prefit(prob, out, nproc=1):
             solver = DifferentialEvolutionSolver(_prefit_obj, B, rng=seed, **kw)
         except TypeError:
             solver = DifferentialEvolutionSolver(_prefit_obj, B, seed=seed, **kw)
+        if isinstance(init, str) and len(np.unique(np.round(solver.population, 12), axis=0)) < len(solver.population) // 2:
+            raise SystemExit("prefit: the initial population has identical members: the Sobol sequence of SciPy does "
+                             "not work (in a frozen program: scipy/stats/_sobol_direction_numbers.npz is missing)")
         print(f"\nGlobal search: population {len(solver.population)} members, strategy {kw['strategy']}, "
               f"generations {gen0} -> {maxiter}, {nproc} process(es)", flush=True)
         inj = sc.get("init_json") or []

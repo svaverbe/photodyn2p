@@ -2,7 +2,7 @@
 # PyInstaller spec for exoplanetpie with the photodyn module (Windows, one folder, no console, splash screen).
 # Used by build_exe.bat; expects this folder (windows_build) inside the exoplanetpie folder.
 import os
-from PyInstaller.utils.hooks import collect_all
+from PyInstaller.utils.hooks import collect_all, collect_data_files
 
 EPP = os.path.abspath(os.path.join(SPECPATH, ".."))          # the exoplanetpie folder
 
@@ -28,6 +28,10 @@ for pkg in ("rebound", "ttvfast", "batman", "celerite2", "emcee", "corner",
         hidden += h
     except Exception as e:                                   # a package that is not installed: reported, not fatal
         print(f"collect_all({pkg}) failed: {e}")
+
+# data files of SciPy, above all scipy/stats/_sobol_direction_numbers.npz: without it the Sobol sequence that starts
+# the differential evolution returns the same point for every member (no error!), and every prefit fails
+datas += collect_data_files("scipy")
 
 # the entry point is epp_main.py (this folder): it starts in the folder of the .exe, runs ExoPlanetPie.py and writes
 # an error at start-up to ExoPlanetPie_error.txt
