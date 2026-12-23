@@ -8060,7 +8060,7 @@ mjx-container[jax="SVG"] path[data-c], mjx-container[jax="SVG"] use[data-c] {
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=3a5d2516">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=b6ad4f24">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8137,7 +8137,7 @@ mjx-container[jax="SVG"] path[data-c], mjx-container[jax="SVG"] use[data-c] {
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=aefc981c">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=f0e48b6a">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8312,7 +8312,7 @@ with <mjx-container class="MathJax CtxtMenu_Attached_0" jax="SVG" tabindex="0" c
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=d516b680">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=3ee4060e">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8503,6 +8503,56 @@ twice the frequency resolution (but at least 0.1 % of <mjx-container class="Math
 </ul>
 <p>The other ranges are as in a normal prefit: the phase of the transiting planet within <mjx-container class="MathJax CtxtMenu_Attached_0" jax="SVG" tabindex="0" ctxtmenu_counter="199" style="position: relative;"><svg xmlns="http://www.w3.org/2000/svg" width="4.652ex" height="1.557ex" role="img" focusable="false" viewBox="0 -666 2056 688" xmlns:xlink="http://www.w3.org/1999/xlink" aria-hidden="true" style="vertical-align: -0.05ex;"><g stroke="currentColor" fill="currentColor" stroke-width="0" transform="scale(1,-1)"><g data-mml-node="math"><g data-mml-node="mo"><use data-c="B1" xlink:href="#MJX-TEX-N-B1"></use></g><g data-mml-node="mn" transform="translate(778,0)"><use data-c="30" xlink:href="#MJX-TEX-N-30"></use><use data-c="2E" xlink:href="#MJX-TEX-N-2E" transform="translate(500,0)"></use><use data-c="31" xlink:href="#MJX-TEX-N-31" transform="translate(778,0)"></use></g></g></g></svg></mjx-container> of a period around its linear ephemeris, the phase of the perturber over the full period, the masses over their prior range. With RVs the N-body RV term of the prefit is included.</p>
 <p>A single short global search depends on luck: in the example below the same candidate gave totals from 316 to 3464 with different random starts. Every candidate is therefore searched with 3 different random starts (<em>seeds</em> of the Sobol scrambling and of the mutation), and the lowest total of the three counts. All runs (24 candidates × 3 seeds = 72) are independent; they run in parallel, one process each, on the <em>Processes</em>. The result is a first ranking by prefit total, <code>perturber_search.md</code>, with per candidate the totals of the three seeds, the period, mass and eccentricity of the perturber, and a warning <em>e at bound</em> for solutions that need an eccentricity close to the edge of the box (above 85 % of 0.1125).</p>
+<p><strong>The three kinds of fit at a glance.</strong> Every candidate is a narrow period window next to a resonance (step 2); inside it the search has to find the mass, the eccentricity and the phase of the perturber (and of the transiting planet). It does so in up to three rounds of increasing effort. All three use the same prefit (differential evolution followed by polishing, section <em>How the fit works</em>) and the same measure, the prefit total (the chi-square of the mid-times, plus the RV term), so their totals can be compared directly; they differ in how much freedom and computing time each candidate gets:</p>
+<table>
+<thead>
+<tr>
+<th></th>
+<th><strong>1. screening</strong> (all candidates)</th>
+<th><strong>2. refinement</strong> (<em>Quick</em>: the 2 best)</th>
+<th><strong>3. orientation search</strong> (<em>Thorough</em>: the 3 best)</th>
+</tr>
+</thead>
+<tbody>
+<tr>
+<td>question</td>
+<td>which resonances are worth a closer look?</td>
+<td>what is the best fit in this window?</td>
+<td>how is the perturber's orbit tilted, and what does that do to its mass?</td>
+</tr>
+<tr>
+<td>orientation of the perturber's orbit</td>
+<td>fixed (the <em>cos i</em> of the table, same node as the transiting planet)</td>
+<td>fixed (as in the screening)</td>
+<td>searched: first a grid of 40 fixed orientations (5 mutual inclinations x 8 tilt directions), then free</td>
+</tr>
+<tr>
+<td>eccentricities</td>
+<td>small box: e cos ω and e sin ω each between -0.1 and 0.1</td>
+<td>the full prior range</td>
+<td>small box on the grid, then the full range</td>
+</tr>
+<tr>
+<td>size of the search</td>
+<td>population 10, 60 generations, 3 random starts</td>
+<td>population 15, 250 generations</td>
+<td>grid: population 10, 60 generations, 2 starts per point; final fit: population 15, 250 generations, started from the 3 best grid points</td>
+</tr>
+<tr>
+<td>label in the figure / stage</td>
+<td><strong>screening</strong> (hatched bar)</td>
+<td><strong>FULL FIT</strong> / <em>refined</em></td>
+<td><strong>FULL FIT</strong> / <em>geometry</em></td>
+</tr>
+<tr>
+<td>what its total means</td>
+<td>an upper limit: a quick fit that can miss the best solution, and that cannot use another orientation</td>
+<td>the best fit at the fixed orientation</td>
+<td>the best fit found, orientation included</td>
+</tr>
+</tbody>
+</table>
+<p>Why three rounds: a full fit of all 24 candidates with the orientation free would take many times longer than the whole search. The screening is cheap and removes most of the windows; the expensive work is done only for the few that remain. Because every later round starts from more freedom, it can only lower the total of a candidate. A screened candidate whose total is close to that of a full fit is therefore not excluded: it might win if it were refined too (run the search again with more candidates refined, or enter its period in the table and run <em>Prefit + ML</em>).</p>
 <p><strong>4. Refinement: Quick or Thorough.</strong> The best candidates are then fitted more carefully. The choice <em>Perturber search</em> under <em>Data and run settings</em> decides how:</p>
 <table>
 <thead>
@@ -8574,7 +8624,7 @@ twice the frequency resolution (but at least 0.1 % of <mjx-container class="Math
 <li><strong>Delta total</strong> : the difference with the best candidate. A difference of a few units is not decisive; a difference of tens to hundreds is.</li>
 <li><strong>mass, e</strong> : the mass and eccentricity of the perturber in that solution.</li>
 <li><strong>e at bound</strong> : the solution needs an eccentricity above 85 % of the eccentricity limit of its search (e &gt; 0.096 for the box of the screening, e &gt; 0.38 for the limit 0.45 of a full prefit). This is usually a wrong period compensated by an extreme orbit: be suspicious of such candidates.</li>
-<li><strong>stage</strong> : <em>screen</em> (short prefit only), <em>refined</em> (Quick) or <em>geometry</em> (Thorough; the note gives the mutual inclination <em>i_mut</em> and the tilt direction <em>psi</em> that were found, and the corresponding cos i and node). Compare candidates of the same stage: a refined or geometry total is better determined than a screening total.</li>
+<li><strong>stage</strong> : <em>screen</em> (short prefit only), <em>refined</em> (Quick) or <em>geometry</em> (Thorough; the note gives the mutual inclination <em>i_mut</em> and the tilt direction <em>psi</em> that were found, and the corresponding cos i and node). All candidates are sorted by their total; a total of stage <em>refined</em> or <em>geometry</em> is better determined than a screening total, which can still go down (see <em>The three kinds of fit at a glance</em>).</li>
 </ul>
 <p>After the search:</p>
 <ul>
@@ -8586,7 +8636,7 @@ twice the frequency resolution (but at least 0.1 % of <mjx-container class="Math
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=a45f1cc2">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=17834c4f">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8660,7 +8710,7 @@ A shift above 0.3 <mjx-container class="MathJax CtxtMenu_Attached_0" jax="SVG" t
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=4dfe51c8">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=ae4949ab">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8702,7 +8752,7 @@ python photodyn_cloud.py import results_output_ttv_mcmc.zip WORK_FOLDER</code></
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=932f3693">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=6ef30c11">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8968,7 +9018,7 @@ with <mjx-container class="MathJax CtxtMenu_Attached_0" jax="SVG" tabindex="0" c
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=b893c395">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=8e1b81e2">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
