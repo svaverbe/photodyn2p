@@ -571,109 +571,57 @@ def _model_oc(r, P, T0, t_end):
     return tm, (tm - (T0 + np.round((tm - T0) / P) * P)) * 24.0
 
 
-def plot_search(a, cfg, tr, d, sig, P, T0, ok, screened, S_list, pert):
-    """One summary figure (perturber_search.png): (a) the ranking of all candidates, (b) the mass of the perturber
-    with the prior range, (c) the orientation grid of the best candidate, (d) the O-C data with the models of the
-    three best candidates, extended two years beyond the data."""
+def plot_search(a, cfg, tr, d, sig, P, T0, ok, screened, S_list, pert, n_show=12):
+    """Summary figure perturber_search.png: (a) the ranking as bars (the order of perturber_search.md), with
+    the period and mass of each candidate and warnings, (b) the O-C data with the models of the three best
+    candidates, continued two years beyond the data."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
-    from matplotlib.lines import Line2D
     unit = pert["mass_unit"]
-    best = min(r["total"] for r in ok) if ok else 0.0
+    mb = [float(v) for v in pert.get("mass_bounds") or []]
     failed = [r for r in screened if r.get("total") is None]
-    fig = plt.figure(figsize=(13, 8.6))
-    gs = fig.add_gridspec(2, 3, height_ratios=[1, 1.05], hspace=0.38, wspace=0.32)
-    ax1, ax2, ax3 = (fig.add_subplot(gs[0, i]) for i in range(3))
-    ax4 = fig.add_subplot(gs[1, :])
+    rows = ok[:n_show]
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(12, 4.2 + 0.34 * len(rows)),
+                                   gridspec_kw=dict(height_ratios=[0.9 + 0.09 * len(rows), 2.2], hspace=0.32))
 
-    from matplotlib.ticker import FuncFormatter, LogLocator
-    plain = FuncFormatter(lambda v, _: f"{v:g}")
-
-    def style(r):
+    # (a) ranking: one bar per candidate, best at the top
+    y = np.arange(len(rows))[::-1]
+    for yi, (k, r) in zip(y, enumerate(rows)):
         refined = r.get("stage") in ("refined", "geometry")
         col = RES_COLORS.get(r["resonance"], "0.4")
-        return dict(marker="o" if r["side"] == "inner" else "s", ms=9 if refined else 7, color=col,
-                    mfc=col if refined else "white", mec=col, mew=1.5, ls="none")
-
-    def point(ax, x, y, r):
-        ax.plot(x, y, **style(r))
-        if "e at bound" in (r.get("flag") or ""):        # suspect solution: a small black cross in the marker
-            ax.plot(x, y, marker="x", ms=4, mew=1.2, color="k", ls="none")
-
-    def logx(ax):
-        ax.set_xscale("log")
-        ax.xaxis.set_major_locator(LogLocator(subs=(1, 2, 5)))
-        ax.xaxis.set_major_formatter(plain)
-        ax.xaxis.set_minor_formatter(FuncFormatter(lambda v, _: ""))
-
-    # (a) ranking
-    for r in ok:
-        point(ax1, r["P_pert"], r["total"] - best + 1.0, r)
-    for i, r in enumerate(ok[:3]):
-        ax1.annotate(f"{i + 1}", (r["P_pert"], r["total"] - best + 1.0), xytext=(4, 4),
-                     textcoords="offset points", fontsize=9, fontweight="bold")
-    top = max([r["total"] - best + 1.0 for r in ok] + [10.0])
-    for r in failed:
-        ax1.plot(r["P"], top * 3, marker="x", color=RES_COLORS.get(r["resonance"], "0.4"), ls="none", ms=7)
+        ax1.barh(yi, r["total"], color=col if refined else "white", edgecolor=col, lw=1.5, height=0.7)
+        m = r["solution"][a.perturber]["mass"]
+        notes = []
+        if "e at bound" in (r.get("flag") or ""):
+            notes.append("e at bound")
+        if mb and (m < 1.02 * mb[0] or m > 0.98 * mb[1]):
+            notes.append("mass at prior limit")
+        ax1.text(r["total"] * 1.08, yi, f"{r['total']:.1f}" + ("   " + ", ".join(notes) if notes else ""),
+                 va="center", fontsize=9, color="firebrick" if notes else "k")
+    ax1.set_yticks(y)
+    ax1.set_yticklabels([f"{k + 1}.  {r['resonance']} {r['side']} ({r['sign']})   P' = {r['P_pert']:.3f} d   "
+                         f"{r['solution'][a.perturber]['mass']:.3g} {unit}" for k, r in enumerate(rows)],
+                        fontsize=9)
+    ax1.set_xscale("log")
+    lo = min(r["total"] for r in rows)
+    hi = max(r["total"] for r in rows)
+    ax1.set_xlim(max(lo / 3, 0.1), hi * 4)
+    ax1.set_xlabel("prefit total (lower = better)")
+    title = (f"(a) ranking, as in perturber_search.md ({len(rows)} of {len(ok)} candidates). Filled bars: "
+             f"refined / orientation searched (ranked first); open: screening only.")
     if failed:
-        ax1.text(0.02, 0.97, "x: no valid solution", transform=ax1.transAxes, fontsize=8, va="top")
-    ax1.axhline(5.0, color="0.5", ls=":", lw=1)
-    ax1.text(0.98, 5.0, "difference 4 ", transform=ax1.get_yaxis_transform(), ha="right", va="bottom",
-             fontsize=8, color="0.4")
-    ax1.axvline(P, color="0.7", lw=1)
-    logx(ax1); ax1.set_yscale("log")
-    ax1.set_xlabel(f"period of {a.perturber} [d]"); ax1.set_ylabel("prefit total - best + 1")
-    ax1.set_title("(a) ranking (lower = better; numbers: rank)", loc="left", fontsize=10)
+        title += f" No valid solution: {len(failed)} (" + ", ".join(sorted({f"{r['resonance']} {r['side']}"
+                                                                           for r in failed})) + ")"
+    ax1.set_title(title, loc="left", fontsize=9.5)
+    ax1.spines[["top", "right"]].set_visible(False)
 
-    # (b) mass of the perturber, with the prior range
-    for r in ok:
-        point(ax2, r["P_pert"], r["solution"][a.perturber]["mass"], r)
-    mb = pert.get("mass_bounds")
-    if mb:
-        for v in mb:
-            ax2.axhline(float(v), color="k", ls="--", lw=1)
-        ax2.text(0.02, 0.93, f"dashed: prior range {mb[0]:g}-{mb[1]:g} {unit}", transform=ax2.transAxes,
-                 fontsize=8, ha="left", va="top")
-    ax2.axvline(P, color="0.7", lw=1)
-    logx(ax2); ax2.set_yscale("log"); ax2.yaxis.set_major_formatter(plain)
-    ax2.set_xlabel(f"period of {a.perturber} [d]"); ax2.set_ylabel(f"mass of {a.perturber} [{unit}]")
-    ax2.set_title("(b) mass of the perturber", loc="left", fontsize=10)
-
-    # (c) orientation grid of the best candidate (if the geometry search ran)
-    grid = None
-    if ok and ok[0].get("stage") == "geometry":
-        gpath = os.path.join(os.path.dirname(ok[0]["outdir"]), "grid.json")
-        if os.path.exists(gpath):
-            grid = json.load(open(gpath))["grid"]
-    if grid:
-        ims = sorted({g["grid_point"][0] for g in grid}); pss = sorted({g["grid_point"][1] for g in grid})
-        Z = np.full((len(ims), len(pss)), np.nan)
-        for g in grid:
-            if g.get("total") is not None:
-                Z[ims.index(g["grid_point"][0]), pss.index(g["grid_point"][1])] = g["total"]
-        dp = (pss[1] - pss[0]) if len(pss) > 1 else 45.0
-        di = (ims[1] - ims[0]) if len(ims) > 1 else 3.0
-        im = ax3.imshow(np.log10(Z - np.nanmin(Z) + 1.0), origin="lower", aspect="auto", cmap="viridis_r",
-                        extent=[pss[0] - dp / 2, pss[-1] + dp / 2, ims[0] - di / 2, ims[-1] + di / 2])
-        fig.colorbar(im, ax=ax3, label="log10(total - min + 1)")
-        geo = ok[0].get("geometry") or {}
-        if geo:
-            psi = (geo.get("psi") - pss[0] + dp / 2) % 360.0 + pss[0] - dp / 2     # into the plotted range
-            ax3.plot(psi, geo.get("i_mut"), marker="*", ms=15, color="w", mec="k")
-        ax3.set_xlabel("tilt direction psi [deg]"); ax3.set_ylabel("mutual inclination [deg]")
-        ax3.set_title(f"(c) orientation grid, {ok[0]['resonance']} {ok[0]['side']}  (*: best fit; "
-                      "white: no solution)", loc="left", fontsize=10)
-    else:
-        ax3.axis("off")
-        ax3.text(0.0, 0.5, "(c) orientation grid: only with\n'Thorough' (geometry search)", fontsize=10)
-
-    # (d) O-C with the models of the three best candidates, two years beyond the data
-    t, ep = d["t"], d["epoch"].astype(float)
+    # (b) O-C with the models of the three best (different) candidates, two years beyond the data
+    t = d["t"]
     oc = (t - (T0 + np.round((t - T0) / P) * P)) * 24.0
     t_end = float(t.max()) + 730.0
     shown, seen = 0, set()
-    for i, r in enumerate(ok):
+    for k, r in enumerate(ok):
         key = (r["resonance"], r["side"], r["sign"])
         if key in seen or shown >= 3:
             continue
@@ -682,35 +630,23 @@ def plot_search(a, cfg, tr, d, sig, P, T0, ok, screened, S_list, pert):
             tm, moc = _model_oc(r, P, T0, t_end)
         except Exception:
             continue
-        col = RES_COLORS.get(r["resonance"], "0.4")
-        m = r["solution"][a.perturber]["mass"]
-        ax4.plot(tm, moc, "-", color=col, lw=2.2 - 0.5 * shown, alpha=0.9,
-                 label=f"{i + 1}. {r['resonance']} {r['side']}: P' = {r['P_pert']:.3f} d, {m:.3g} {unit}, "
-                       f"total {r['total']:.1f}")
+        ax2.plot(tm, moc, "-", color=RES_COLORS.get(r["resonance"], "0.4"), lw=2.4 - 0.6 * shown,
+                 label=f"{k + 1}. {r['resonance']} {r['side']}, P' = {r['P_pert']:.3f} d")
         shown += 1
-    ax4.errorbar(t, oc, yerr=sig * 24.0, fmt="o", color="k", ms=4, zorder=5, label=f"observed ({len(t)})")
-    ax4.axvspan(t.max(), t_end, color="0.92", zorder=0)
-    ax4.text(t.max() + 10, ax4.get_ylim()[1], "prediction", va="top", fontsize=9, color="0.4")
-    ax4.axhline(0, color="0.6", ls=":", lw=1)
-    ax4.set_xlabel("BTJD [d]" if t.max() < 1e5 else "BJD [d]")
-    ax4.set_ylabel(f"O-C of {tr} [h]")
-    ax4.set_title(f"(d) O-C of {tr} against the linear ephemeris (P = {P:.6f} d); super-period S = "
-                  + ", ".join(f"{S:.0f} d" for S in S_list), loc="left", fontsize=10)
-    ax4.legend(fontsize=8, loc="best")
-
-    hand = [Line2D([], [], marker="o", ls="none", color="0.3", mfc="0.3", label="inner"),
-            Line2D([], [], marker="s", ls="none", color="0.3", mfc="0.3", label="outer"),
-            Line2D([], [], marker="o", ls="none", color="0.3", mfc="white", label="screening only"),
-            Line2D([], [], marker="o", ls="none", color="0.3", mfc="0.3", label="refined / geometry"),
-            Line2D([], [], marker="x", ls="none", color="k", ms=5, label="e at bound (suspect)")]
-    hand += [Line2D([], [], marker="s", ls="none", color=c, label=k) for k, c in RES_COLORS.items()
-             if k in {r["resonance"] for r in screened}]
-    fig.legend(handles=hand, loc="upper center", ncol=len(hand), fontsize=8, frameon=False,
-               bbox_to_anchor=(0.5, 0.995))
-    fig.suptitle(f"Perturber search for {a.perturber} ({cfg.get('name', '')})", y=1.03, fontsize=12)
+    ax2.errorbar(t, oc, yerr=sig * 24.0, fmt="o", color="k", ms=4, zorder=5, label=f"observed ({len(t)})")
+    ax2.axvspan(t.max(), t_end, color="0.93", zorder=0)
+    ax2.text(t.max() + 10, 0.97, "prediction", transform=ax2.get_xaxis_transform(), va="top", fontsize=9,
+             color="0.4")
+    ax2.axhline(0, color="0.6", ls=":", lw=1)
+    ax2.set_xlabel("BTJD [d]" if t.max() < 1e5 else "BJD [d]")
+    ax2.set_ylabel(f"O-C of {tr} [h]")
+    ax2.set_title(f"(b) O-C of {tr} against the linear ephemeris (P = {P:.6f} d) and the three best models",
+                  loc="left", fontsize=9.5)
+    ax2.legend(fontsize=8.5, loc="upper center", bbox_to_anchor=(0.5, -0.13), ncol=4, frameon=False)
+    ax2.spines[["top", "right"]].set_visible(False)
+    fig.suptitle(f"Perturber search for {a.perturber}: {cfg.get('name', '')}", x=0.01, ha="left", fontsize=12)
     fig.savefig(os.path.join(a.outdir, "perturber_search.png"), dpi=110, bbox_inches="tight")
     plt.close(fig)
-
 
 def P2_period(p):
     return float(p["P"])
