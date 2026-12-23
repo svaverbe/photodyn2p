@@ -256,7 +256,13 @@ def run_candidate(cfg_path, cfg, pert, cand, k, outroot, a, stage="screen", npro
         if best.get("geometry", {}).get(pert):
             res["geometry"] = best["geometry"][pert]
     except Exception as e:                       # failed run: keep the log tail
-        res["error"] = f"{e}; " + r.stdout[-400:] + r.stderr[-400:]
+        tail = (r.stdout + r.stderr).strip()
+        reason = next((ln.strip() for ln in reversed(tail.splitlines()) if ln.startswith("prefit:")), "")
+        if reason.startswith("prefit: no usable solution"):
+            res["error"] = ("no valid solution in the prior ranges (e.g. orbits too close for stability with "
+                            "the allowed masses)")
+        else:
+            res["error"] = f"{type(e).__name__}: {e}; " + tail[-400:]
     return res
 
 

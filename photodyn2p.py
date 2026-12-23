@@ -1627,7 +1627,10 @@ def run_prefit(prob, out, nproc=1):
                        rv_prior={t: dict(m=m, s=s, K=K, sK=sK) for t, (m, s, K, sK) in pre.rv_prior.items()},
                        results=clean), fh, indent=2, default=float)
     if not results:
-        raise SystemExit("prefit: no usable solution")
+        raise SystemExit("prefit: no usable solution: every trial was rejected (the prior: orbits too close for "
+                         "stability (mutual Hill radii), an eccentricity above the limit, a non-transiting planet "
+                         "that would transit, or too few transits). Check the mass and period ranges; a mass range "
+                         "that starts too high makes close resonances (4:3, 5:4) unstable")
     best = results[0]
     x = pre.start_vector(best["_v"], best)
     with open(os.path.join(out, "prefit_start.json"), "w") as fh:
@@ -1688,6 +1691,10 @@ def optimize(prob, x, free=None, maxiter=200, label="", pool=None, central=False
         return np.array([-v if np.isfinite(v) else np.inf for v in vals])
 
     def f_and_g(u):
+        with np.errstate(invalid="ignore"):     # inf - inf at rejected points: the gradient is set to 0 below
+            return _f_and_g(u)
+
+    def _f_and_g(u):
         steps = np.where(u + h <= u_hi, h, -h)
         eye = np.eye(len(free))
         if central:
