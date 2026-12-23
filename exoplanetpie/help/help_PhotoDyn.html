@@ -8060,7 +8060,7 @@ mjx-container[jax="SVG"] path[data-c], mjx-container[jax="SVG"] use[data-c] {
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=211537a3">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=1a4497a4">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8137,7 +8137,7 @@ mjx-container[jax="SVG"] path[data-c], mjx-container[jax="SVG"] use[data-c] {
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=83502d2f">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=60c73b53">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8312,7 +8312,7 @@ with <mjx-container class="MathJax CtxtMenu_Attached_0" jax="SVG" tabindex="0" c
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=652d4dab">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=b85710c9">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8550,10 +8550,20 @@ twice the frequency resolution (but at least 0.1 % of <mjx-container class="Math
 <p>A candidate that ranked only second or third in the screening (with the wrong orientation) can therefore still win. The winner of all candidates then gets the maximum-likelihood fit.</p>
 <p><em>Which to choose?</em> Use <strong>Thorough</strong> when you want the perturber itself: its mass, its orbit, a start for the light-curve fit or the MCMC. Use <strong>Quick</strong> for a first look, or when a resonance and a period are all you need. The run times grow with the number of mid-times and planets, and roughly with 1 / <em>Processes</em>; leave the computer on (and, under WSL, the terminal open) during a <em>Thorough</em> search.</p>
 <p><strong>5. Output.</strong> The ranking is written to <code>perturber_search/perturber_search.md</code> (and <code>.json</code>): the lower the <em>prefit total</em>, the better. The start file of the best candidate is <code>perturber_search/best_start.json</code>; with <em>Thorough</em> the ML fit is in <code>perturber_search/ml/</code>.</p>
+<p><strong>Ranking.</strong> All candidates are sorted by their prefit total (the chi-square of the fit): the lowest total is the best fit found, and its start file becomes <code>best_start.json</code>. The <em>stage</em> says how thoroughly a candidate was fitted: <em>screen</em> is the short fit of step 3 (orientation of the perturber fixed, small eccentricity box), <em>refined</em> a full fit, <em>geometry</em> the orientation grid followed by a full fit with the orientation free. A full fit can only lower the total of a candidate, so a screened candidate close to a refined one could still improve when refined.</p>
 <p><strong>Summary figure.</strong> At the end the search draws <code>perturber_search/perturber_search.png</code>, which the window shows at once (double-click the file in the list to open it full size). It has two panels:</p>
 <ul>
-<li><strong>(a) ranking</strong>: one bar per candidate in the order of <code>perturber_search.md</code> (best at the top), with the resonance, the period and the mass of the perturber, and the prefit total (logarithmic scale; lower is better). Colour: the resonance; filled bars: refined (or orientation searched), which are ranked first; open bars: screening only. Warnings in red: <em>e at bound</em> (an eccentricity at the edge of the search box) and <em>mass at prior limit</em> (the mass of the perturber at the edge of its range: widen the range). The title lists the candidates without any valid solution.</li>
-<li><strong>(b) O-C</strong> of the transiting planet against its linear ephemeris, with the models of the three best (different) candidates, continued two years beyond the data (grey: prediction). Where the curves separate, new transits decide between the candidates.</li>
+<li><p><strong>(a) ranking</strong>: one bar per candidate, best at the top, in the order of <code>perturber_search.md</code>. The length of the bar is the prefit total (logarithmic scale; shorter is better), and the number at its end is that total. The label gives the rank, the resonance, the side (inner: the perturber orbits inside the transiting planet, outer: outside; <em>wide</em>/<em>narrow</em>: just wide of or narrow of the exact resonance), the period P' and the mass of the perturber. The colours:</p>
+<ul>
+<li><strong>dark blue bar</strong>: full fit (stage <em>refined</em> or <em>geometry</em>);</li>
+<li><strong>light blue bar</strong>: short screening fit only (stage <em>screen</em>);</li>
+<li><strong>red text</strong> after the total: a warning. <em>e at bound</em>: an eccentricity at the edge of the search box, often a wrong period compensated by an extreme orbit; <em>mass at prior limit</em>: the mass of the perturber at the edge of its prior range, so the range should be widened;</li>
+<li><strong>coloured, bold name</strong>: the three best different candidates, whose models are drawn in (b) in the same colour.</li>
+</ul>
+<p>The title lists the candidate periods for which no valid solution exists in the prior ranges (e.g. orbits too close for stability with the allowed masses).</p>
+</li>
+<li><p><strong>(b) O-C</strong> of the transiting planet against its linear ephemeris (black points: the observed mid-times), with the models of the three best candidates in the colours of their names in (a), continued two years beyond the data (grey: prediction). Where the curves separate, new transits decide between the candidates.</p>
+</li>
 </ul>
 <img alt="No description has been provided for this image" src="./help_figures/PhotoDyn_search.png">
 <p>How to read the ranking:</p>
@@ -8573,7 +8583,7 @@ twice the frequency resolution (but at least 0.1 % of <mjx-container class="Math
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=50746070">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=4d31b846">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8647,7 +8657,7 @@ A shift above 0.3 <mjx-container class="MathJax CtxtMenu_Attached_0" jax="SVG" t
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=118bc516">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=d3e38ab9">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8689,7 +8699,7 @@ python photodyn_cloud.py import results_output_ttv_mcmc.zip WORK_FOLDER</code></
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=7cf14014">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=415b612b">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8955,7 +8965,7 @@ with <mjx-container class="MathJax CtxtMenu_Attached_0" jax="SVG" tabindex="0" c
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=9fe74665">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=22a97317">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>

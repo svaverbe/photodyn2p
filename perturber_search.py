@@ -406,6 +406,8 @@ def main():
         for g in geo:
             g.pop("_from", None)
         results = ok
+    ok = sorted(ok, key=lambda r: r["total"])  # one ranking: the lowest prefit total is the best fit found
+    results = ok if (a.refine or a.geometry_grid) else results
     for r in ok:
         r["flag"] = flag(r)
         if r.get("geometry"):
@@ -423,11 +425,13 @@ def main():
                      f"{r['total']:.1f} | {r['total'] - ok[0]['total']:.1f} | {m['mass']:.3g} "
                      f"{pl[a.perturber]['mass_unit']} | {m['e']:.3f} | {r.get('stage', 'screen')} | "
                      f"{r.get('flag', '')} |")
-    lines += ["", "Lower is better; a difference of a few units is not decisive. 'e at bound': the eccentricity of "
-                  "a planet is near the edge of the search box, usually a wrong period compensated by an extreme "
-                  "orbit. Compare refined candidates (stage 'refined' or 'geometry') only with each other: a screening "
-                  "total is an upper limit. Stage 'geometry': grid over the orientation of the perturber (i_mut, "
-                  "psi relative to the transiting planet) followed by a full prefit with the geometry free."]
+    lines += ["", "Sorted by prefit total: lower is better, and a difference of a few units is not decisive. Stage "
+                  "'screen': a short fit with the orientation of the perturber fixed and a small eccentricity box; "
+                  "'refined': a full fit; 'geometry': a grid over the orientation (i_mut, psi relative to the "
+                  "transiting planet) followed by a full fit with the orientation free. A full fit can only lower "
+                  "the total of a candidate, so a screened candidate close to a refined one could still win when "
+                  "refined. 'e at bound': the eccentricity of a planet is near the edge of the search box, usually "
+                  "a wrong period compensated by an extreme orbit."]
     open(os.path.join(a.outdir, "perturber_search.md"), "w").write("\n".join(lines) + "\n")
     if not a.refine_only:
         json.dump(dict(transiting=tr, perturber=a.perturber, S=S_list, P_linear=P, baseline=T, results=results),
@@ -571,68 +575,84 @@ def _model_oc(r, P, T0, t_end):
     return tm, (tm - (T0 + np.round((tm - T0) / P) * P)) * 24.0
 
 
+FULL_FIT, SCREEN_FIT, WARN = "#2b5d8a", "#c9d6e3", "#b22222"
+MODEL_COLORS = ["#d95f02", "#1b9e77", "#7570b3"]          # O-C models of ranks 1, 2, 3
+
+
 def plot_search(a, cfg, tr, d, sig, P, T0, ok, screened, S_list, pert, n_show=12):
-    """Summary figure perturber_search.png: (a) the ranking as bars (the order of perturber_search.md), with
-    the period and mass of each candidate and warnings, (b) the O-C data with the models of the three best
-    candidates, continued two years beyond the data."""
+    """Summary figure perturber_search.png: (a) the ranking (the order of perturber_search.md, lowest prefit
+    total first) as bars, dark for a full fit and light for a screening fit, with warnings in red; (b) the O-C
+    data with the models of the three best candidates, continued two years beyond the data."""
     import matplotlib
     matplotlib.use("Agg")
     import matplotlib.pyplot as plt
+    from matplotlib.patches import Patch
     unit = pert["mass_unit"]
     mb = [float(v) for v in pert.get("mass_bounds") or []]
     failed = [r for r in screened if r.get("total") is None]
     rows = ok[:n_show]
-    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(12, 4.2 + 0.34 * len(rows)),
-                                   gridspec_kw=dict(height_ratios=[0.9 + 0.09 * len(rows), 2.2], hspace=0.32))
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(12, 4.6 + 0.34 * len(rows)),
+                                   gridspec_kw=dict(height_ratios=[0.9 + 0.09 * len(rows), 2.2], hspace=0.38))
+
+    # which ranks get an O-C model in (b): the three best different candidates
+    model_rank, seen = {}, set()
+    for k, r in enumerate(ok):
+        key = (r["resonance"], r["side"], r["sign"])
+        if key not in seen and len(model_rank) < 3:
+            seen.add(key)
+            model_rank[k] = MODEL_COLORS[len(model_rank)]
 
     # (a) ranking: one bar per candidate, best at the top
     y = np.arange(len(rows))[::-1]
     for yi, (k, r) in zip(y, enumerate(rows)):
-        refined = r.get("stage") in ("refined", "geometry")
-        col = RES_COLORS.get(r["resonance"], "0.4")
-        ax1.barh(yi, r["total"], color=col if refined else "white", edgecolor=col, lw=1.5, height=0.7)
+        full = r.get("stage") in ("refined", "geometry")
+        ax1.barh(yi, r["total"], color=FULL_FIT if full else SCREEN_FIT, edgecolor=FULL_FIT, lw=0.8, height=0.7)
         m = r["solution"][a.perturber]["mass"]
         notes = []
         if "e at bound" in (r.get("flag") or ""):
             notes.append("e at bound")
         if mb and (m < 1.02 * mb[0] or m > 0.98 * mb[1]):
             notes.append("mass at prior limit")
-        ax1.text(r["total"] * 1.08, yi, f"{r['total']:.1f}" + ("   " + ", ".join(notes) if notes else ""),
-                 va="center", fontsize=9, color="firebrick" if notes else "k")
+        ax1.text(r["total"] * 1.08, yi, f"{r['total']:.1f}", va="center", fontsize=9)
+        if notes:
+            ax1.text(r["total"] * 1.08, yi, " " * (len(f"{r['total']:.1f}") * 2 + 2) + ", ".join(notes),
+                     va="center", fontsize=9, color=WARN)
+    labels = [f"{k + 1}.  {r['resonance']} {r['side']} ({r['sign']})   P' = {r['P_pert']:.3f} d   "
+              f"{r['solution'][a.perturber]['mass']:.3g} {unit}" for k, r in enumerate(rows)]
     ax1.set_yticks(y)
-    ax1.set_yticklabels([f"{k + 1}.  {r['resonance']} {r['side']} ({r['sign']})   P' = {r['P_pert']:.3f} d   "
-                         f"{r['solution'][a.perturber]['mass']:.3g} {unit}" for k, r in enumerate(rows)],
-                        fontsize=9)
+    ax1.set_yticklabels(labels, fontsize=9)
+    for k, lab in enumerate(ax1.get_yticklabels()):
+        if k in model_rank:                       # ranks drawn in (b): label in the colour of their model
+            lab.set_color(model_rank[k]); lab.set_fontweight("bold")
     ax1.set_xscale("log")
     lo = min(r["total"] for r in rows)
     hi = max(r["total"] for r in rows)
-    ax1.set_xlim(max(lo / 3, 0.1), hi * 4)
-    ax1.set_xlabel("prefit total (lower = better)")
-    title = (f"(a) ranking, as in perturber_search.md ({len(rows)} of {len(ok)} candidates). Filled bars: "
-             f"refined / orientation searched (ranked first); open: screening only.")
+    ax1.set_xlim(max(lo / 3, 0.1), hi * 6)
+    ax1.set_xlabel("prefit total = chi-square of the fit (lower = better)")
+    title = f"(a) ranking of the candidate periods ({len(rows)} of {len(ok)} shown)"
     if failed:
-        title += f" No valid solution: {len(failed)} (" + ", ".join(sorted({f"{r['resonance']} {r['side']}"
-                                                                           for r in failed})) + ")"
-    ax1.set_title(title, loc="left", fontsize=9.5)
+        title += f"; no valid solution for {len(failed)}: " + ", ".join(sorted({f"{r['resonance']} {r['side']}"
+                                                                              for r in failed}))
+    ax1.set_title(title, loc="left", fontsize=10)
+    ax1.legend(handles=[Patch(color=FULL_FIT, label="full fit (refined / orientation searched)"),
+                        Patch(facecolor=SCREEN_FIT, edgecolor=FULL_FIT, label="short screening fit only"),
+                        Patch(color=WARN, label="red text: warning"),
+                        Patch(color=MODEL_COLORS[0], label="coloured name: model shown in (b)")],
+               fontsize=8, loc="upper right", frameon=True)
     ax1.spines[["top", "right"]].set_visible(False)
 
     # (b) O-C with the models of the three best (different) candidates, two years beyond the data
     t = d["t"]
     oc = (t - (T0 + np.round((t - T0) / P) * P)) * 24.0
     t_end = float(t.max()) + 730.0
-    shown, seen = 0, set()
-    for k, r in enumerate(ok):
-        key = (r["resonance"], r["side"], r["sign"])
-        if key in seen or shown >= 3:
-            continue
-        seen.add(key)
+    for n, (k, col) in enumerate(model_rank.items()):
+        r = ok[k]
         try:
             tm, moc = _model_oc(r, P, T0, t_end)
         except Exception:
             continue
-        ax2.plot(tm, moc, "-", color=RES_COLORS.get(r["resonance"], "0.4"), lw=2.4 - 0.6 * shown,
+        ax2.plot(tm, moc, "-", color=col, lw=2.4 - 0.6 * n,
                  label=f"{k + 1}. {r['resonance']} {r['side']}, P' = {r['P_pert']:.3f} d")
-        shown += 1
     ax2.errorbar(t, oc, yerr=sig * 24.0, fmt="o", color="k", ms=4, zorder=5, label=f"observed ({len(t)})")
     ax2.axvspan(t.max(), t_end, color="0.93", zorder=0)
     ax2.text(t.max() + 10, 0.97, "prediction", transform=ax2.get_xaxis_transform(), va="top", fontsize=9,
@@ -640,8 +660,8 @@ def plot_search(a, cfg, tr, d, sig, P, T0, ok, screened, S_list, pert, n_show=12
     ax2.axhline(0, color="0.6", ls=":", lw=1)
     ax2.set_xlabel("BTJD [d]" if t.max() < 1e5 else "BJD [d]")
     ax2.set_ylabel(f"O-C of {tr} [h]")
-    ax2.set_title(f"(b) O-C of {tr} against the linear ephemeris (P = {P:.6f} d) and the three best models",
-                  loc="left", fontsize=9.5)
+    ax2.set_title(f"(b) O-C of {tr} against the linear ephemeris (P = {P:.6f} d), with the models of the three "
+                  "best candidates", loc="left", fontsize=10)
     ax2.legend(fontsize=8.5, loc="upper center", bbox_to_anchor=(0.5, -0.13), ncol=4, frameon=False)
     ax2.spines[["top", "right"]].set_visible(False)
     fig.suptitle(f"Perturber search for {a.perturber}: {cfg.get('name', '')}", x=0.01, ha="left", fontsize=12)
