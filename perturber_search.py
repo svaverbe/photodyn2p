@@ -591,7 +591,7 @@ def plot_search(a, cfg, tr, d, sig, P, T0, ok, screened, S_list, pert, n_show=12
     mb = [float(v) for v in pert.get("mass_bounds") or []]
     failed = [r for r in screened if r.get("total") is None]
     rows = ok[:n_show]
-    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(12, 4.6 + 0.34 * len(rows)),
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(14, 4.6 + 0.34 * len(rows)),
                                    gridspec_kw=dict(height_ratios=[0.9 + 0.09 * len(rows), 2.2], hspace=0.38))
 
     # which ranks get an O-C model in (b): the three best different candidates
@@ -606,7 +606,11 @@ def plot_search(a, cfg, tr, d, sig, P, T0, ok, screened, S_list, pert, n_show=12
     y = np.arange(len(rows))[::-1]
     for yi, (k, r) in zip(y, enumerate(rows)):
         full = r.get("stage") in ("refined", "geometry")
-        ax1.barh(yi, r["total"], color=FULL_FIT if full else SCREEN_FIT, edgecolor=FULL_FIT, lw=0.8, height=0.7)
+        if full:                                  # full fit: solid dark bar
+            ax1.barh(yi, r["total"], color=FULL_FIT, edgecolor=FULL_FIT, lw=0.8, height=0.72)
+        else:                                     # screening only: open, hatched, dashed grey outline
+            ax1.barh(yi, r["total"], color="white", edgecolor="0.55", hatch="////", lw=1.0, ls="--",
+                     height=0.5)
         m = r["solution"][a.perturber]["mass"]
         notes = []
         if "e at bound" in (r.get("flag") or ""):
@@ -617,11 +621,19 @@ def plot_search(a, cfg, tr, d, sig, P, T0, ok, screened, S_list, pert, n_show=12
         if notes:
             ax1.text(r["total"] * 1.08, yi, " " * (len(f"{r['total']:.1f}") * 2 + 2) + ", ".join(notes),
                      va="center", fontsize=9, color=WARN)
-    labels = [f"{k + 1}.  {r['resonance']} {r['side']} ({r['sign']})   P' = {r['P_pert']:.3f} d   "
-              f"{r['solution'][a.perturber]['mass']:.3g} {unit}" for k, r in enumerate(rows)]
+    full_of = [r.get("stage") in ("refined", "geometry") for r in rows]
+    labels = [f"{k + 1:>2}. {'FULL FIT' if f else 'screening':<9}  "
+              f"{r['resonance'] + ' ' + r['side'] + ' (' + r['sign'] + ')':<20}{r['P_pert']:8.3f}  "
+              f"{r['solution'][a.perturber]['mass']:>8.3g}"
+              for k, (r, f) in enumerate(zip(rows, full_of))]
+    ax1.annotate(f"{'#':>3} {'fit':<9}  {'resonance':<20}{'P [d]':>8}  {unit:>8}", xy=(0, 1), xycoords="axes fraction",
+                 xytext=(-8, 4), textcoords="offset points", ha="right", va="bottom", fontsize=9,
+                 family="monospace", fontweight="bold")
     ax1.set_yticks(y)
-    ax1.set_yticklabels(labels, fontsize=9)
+    ax1.set_yticklabels(labels, fontsize=9, family="monospace")
     for k, lab in enumerate(ax1.get_yticklabels()):
+        if not full_of[k]:
+            lab.set_color("0.45")                 # screening only: grey label
         if k in model_rank:                       # ranks drawn in (b): label in the colour of their model
             lab.set_color(model_rank[k]); lab.set_fontweight("bold")
     ax1.set_xscale("log")
@@ -634,8 +646,9 @@ def plot_search(a, cfg, tr, d, sig, P, T0, ok, screened, S_list, pert, n_show=12
         title += f"; no valid solution for {len(failed)}: " + ", ".join(sorted({f"{r['resonance']} {r['side']}"
                                                                               for r in failed}))
     ax1.set_title(title, loc="left", fontsize=10)
-    ax1.legend(handles=[Patch(color=FULL_FIT, label="full fit (refined / orientation searched)"),
-                        Patch(facecolor=SCREEN_FIT, edgecolor=FULL_FIT, label="short screening fit only"),
+    ax1.legend(handles=[Patch(color=FULL_FIT, label="FULL FIT: refined / orientation searched (reliable total)"),
+                        Patch(facecolor="white", edgecolor="0.55", hatch="////", ls="--",
+                              label="screening: short fit only (total can still go down)"),
                         Patch(color=WARN, label="red text: warning"),
                         Patch(color=MODEL_COLORS[0], label="coloured name: model shown in (b)")],
                fontsize=8, loc="upper right", frameon=True)
@@ -664,6 +677,9 @@ def plot_search(a, cfg, tr, d, sig, P, T0, ok, screened, S_list, pert, n_show=12
                   "best candidates", loc="left", fontsize=10)
     ax2.legend(fontsize=8.5, loc="upper center", bbox_to_anchor=(0.5, -0.13), ncol=4, frameon=False)
     ax2.spines[["top", "right"]].set_visible(False)
+    p1, p2 = ax1.get_position(), ax2.get_position()      # room for the labels of (a); (b) uses the full width
+    ax1.set_position([0.43, p1.y0, 0.97 - 0.43, p1.height])
+    ax2.set_position([0.06, p2.y0, 0.97 - 0.06, p2.height])
     fig.suptitle(f"Perturber search for {a.perturber}: {cfg.get('name', '')}", x=0.01, ha="left", fontsize=12)
     fig.savefig(os.path.join(a.outdir, "perturber_search.png"), dpi=110, bbox_inches="tight")
     plt.close(fig)

@@ -8060,7 +8060,7 @@ mjx-container[jax="SVG"] path[data-c], mjx-container[jax="SVG"] use[data-c] {
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=1a4497a4">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=3a5d2516">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8137,7 +8137,7 @@ mjx-container[jax="SVG"] path[data-c], mjx-container[jax="SVG"] use[data-c] {
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=60c73b53">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=aefc981c">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8312,7 +8312,7 @@ with <mjx-container class="MathJax CtxtMenu_Attached_0" jax="SVG" tabindex="0" c
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=b85710c9">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=d516b680">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8553,12 +8553,15 @@ twice the frequency resolution (but at least 0.1 % of <mjx-container class="Math
 <p><strong>Ranking.</strong> All candidates are sorted by their prefit total (the chi-square of the fit): the lowest total is the best fit found, and its start file becomes <code>best_start.json</code>. The <em>stage</em> says how thoroughly a candidate was fitted: <em>screen</em> is the short fit of step 3 (orientation of the perturber fixed, small eccentricity box), <em>refined</em> a full fit, <em>geometry</em> the orientation grid followed by a full fit with the orientation free. A full fit can only lower the total of a candidate, so a screened candidate close to a refined one could still improve when refined.</p>
 <p><strong>Summary figure.</strong> At the end the search draws <code>perturber_search/perturber_search.png</code>, which the window shows at once (double-click the file in the list to open it full size). It has two panels:</p>
 <ul>
-<li><p><strong>(a) ranking</strong>: one bar per candidate, best at the top, in the order of <code>perturber_search.md</code>. The length of the bar is the prefit total (logarithmic scale; shorter is better), and the number at its end is that total. The label gives the rank, the resonance, the side (inner: the perturber orbits inside the transiting planet, outer: outside; <em>wide</em>/<em>narrow</em>: just wide of or narrow of the exact resonance), the period P' and the mass of the perturber. The colours:</p>
+<li><p><strong>(a) ranking</strong>: one bar per candidate, best at the top, in the order of <code>perturber_search.md</code>. The length of the bar is the prefit total (logarithmic scale; shorter is better), and the number at its end is that total. The columns on the left give the rank, the kind of fit, the resonance with the side (inner: the perturber orbits inside the transiting planet, outer: outside; <em>wide</em>/<em>narrow</em>: just wide of or narrow of the exact resonance), the period P' and the mass of the perturber. The two kinds of fit look different on purpose:</p>
 <ul>
-<li><strong>dark blue bar</strong>: full fit (stage <em>refined</em> or <em>geometry</em>);</li>
-<li><strong>light blue bar</strong>: short screening fit only (stage <em>screen</em>);</li>
+<li><strong>FULL FIT</strong> (solid dark-blue bar, black label): the candidate was refined, or its orientation was searched (stage <em>refined</em> or <em>geometry</em>). Its total is reliable.</li>
+<li><strong>screening</strong> (hatched open bar with a dashed outline, grey label): only the short screening fit of step 3. Its total can still go down if the candidate is refined, so a screened candidate close to a full fit is not excluded.</li>
+</ul>
+<p>Further:</p>
+<ul>
 <li><strong>red text</strong> after the total: a warning. <em>e at bound</em>: an eccentricity at the edge of the search box, often a wrong period compensated by an extreme orbit; <em>mass at prior limit</em>: the mass of the perturber at the edge of its prior range, so the range should be widened;</li>
-<li><strong>coloured, bold name</strong>: the three best different candidates, whose models are drawn in (b) in the same colour.</li>
+<li><strong>coloured, bold label</strong>: the three best different candidates, whose models are drawn in (b) in the same colour.</li>
 </ul>
 <p>The title lists the candidate periods for which no valid solution exists in the prior ranges (e.g. orbits too close for stability with the allowed masses).</p>
 </li>
@@ -8583,7 +8586,7 @@ twice the frequency resolution (but at least 0.1 % of <mjx-container class="Math
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=4d31b846">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=a45f1cc2">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8657,7 +8660,7 @@ A shift above 0.3 <mjx-container class="MathJax CtxtMenu_Attached_0" jax="SVG" t
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=d3e38ab9">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=4dfe51c8">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8699,7 +8702,7 @@ python photodyn_cloud.py import results_output_ttv_mcmc.zip WORK_FOLDER</code></
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=415b612b">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=932f3693">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8965,7 +8968,7 @@ with <mjx-container class="MathJax CtxtMenu_Attached_0" jax="SVG" tabindex="0" c
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=22a97317">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=b893c395">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
