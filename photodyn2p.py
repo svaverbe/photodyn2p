@@ -2402,10 +2402,14 @@ def main(argv=None):
                 ctypes.CDLL(None, use_errno=True).prctl(1, int(signal.SIGTERM))      # PR_SET_PDEATHSIG
             except (OSError, AttributeError):
                 pass
+            if str(os.getppid()) != parent:          # the search ended before PR_SET_PDEATHSIG was set
+                sys.exit("aborted: the perturber search that started this run has ended")
         else:
+            # Windows/macOS: os.getppid() is not reliable here (a venv's python.exe is a launcher that starts the
+            # real interpreter as its child), so ask whether the process `parent` itself still runs
+            if not _parent_alive(parent):
+                sys.exit("aborted: the perturber search that started this run has ended")
             watch_parent(parent)
-        if str(os.getppid()) != parent:
-            sys.exit("aborted: the perturber search that started this run has ended")
 
     cfg = load_config(a.config)
     if a.mode:
