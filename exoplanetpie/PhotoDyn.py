@@ -475,6 +475,9 @@ class PhotoDyn(QWidget):
         right.addWidget(QLabel("Output files"))
         self.files = QListWidget()
         self.files.currentTextChanged.connect(self.show_file)
+        self.files.itemDoubleClicked.connect(lambda it: open_local(os.path.join(self._wd(), it.text())))
+        self.files.setToolTip("Click: preview. Double-click: open the file in the program of the system "
+                              "(full size).")
         right.addWidget(self.files, 1)
         self.preview = QLabel()
         self.preview.setAlignment(Qt.AlignCenter)
@@ -831,6 +834,7 @@ class PhotoDyn(QWidget):
             return
         self.files.clear()
         self.preview.clear()
+        self.run_label = label
         prog, full = photodyn_launch.command(args[0], args[1:])
         self.log.appendPlainText(f"\n$ {prog} {' '.join(full)}\n")
         self._logfile(f"\n===== {time.strftime('%Y-%m-%d %H:%M:%S')}  {label}\n$ {prog} {' '.join(full)}\n")
@@ -1201,6 +1205,12 @@ class PhotoDyn(QWidget):
         self.stop_btn.setEnabled(False)
         self.list_files()
         self.refresh_dyn_sources()
+        if getattr(self, "run_label", "").startswith("perturber search"):    # show the summary figure at once
+            items = self.files.findItems(os.path.join("perturber_search", "perturber_search.png"), Qt.MatchExactly)
+            if items:
+                self.files.setCurrentItem(items[0])
+                self.log.appendPlainText("summary figure: perturber_search/perturber_search.png (double-click a "
+                                         "file in the list to open it full size)")
 
     def list_files(self):
         self.files.clear()
