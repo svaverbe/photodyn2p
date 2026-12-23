@@ -8060,7 +8060,7 @@ mjx-container[jax="SVG"] path[data-c], mjx-container[jax="SVG"] use[data-c] {
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=b6ad4f24">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=7b06ed40">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8137,7 +8137,7 @@ mjx-container[jax="SVG"] path[data-c], mjx-container[jax="SVG"] use[data-c] {
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=f0e48b6a">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=8ffdc07e">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8312,7 +8312,7 @@ with <mjx-container class="MathJax CtxtMenu_Attached_0" jax="SVG" tabindex="0" c
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=3ee4060e">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=f2fef56a">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8535,8 +8535,8 @@ twice the frequency resolution (but at least 0.1 % of <mjx-container class="Math
 <tr>
 <td>size of the search</td>
 <td>population 10, 60 generations, 3 random starts</td>
-<td>population 15, 250 generations</td>
-<td>grid: population 10, 60 generations, 2 starts per point; final fit: population 15, 250 generations, started from the 3 best grid points</td>
+<td>population 15, 250 generations, with the screening solution in the start population</td>
+<td>grid: population 10, 60 generations, 2 starts per point; final fit: population 15, 250 generations, with the 3 best grid solutions and the screening solution in the start population</td>
 </tr>
 <tr>
 <td>label in the figure / stage</td>
@@ -8552,7 +8552,7 @@ twice the frequency resolution (but at least 0.1 % of <mjx-container class="Math
 </tr>
 </tbody>
 </table>
-<p>Why three rounds: a full fit of all 24 candidates with the orientation free would take many times longer than the whole search. The screening is cheap and removes most of the windows; the expensive work is done only for the few that remain. Because every later round starts from more freedom, it can only lower the total of a candidate. A screened candidate whose total is close to that of a full fit is therefore not excluded: it might win if it were refined too (run the search again with more candidates refined, or enter its period in the table and run <em>Prefit + ML</em>).</p>
+<p>Why three rounds: a full fit of all 24 candidates with the orientation free would take many times longer than the whole search. The screening is cheap and removes most of the windows; the expensive work is done only for the few that remain. Every later round has more freedom, and its start population contains the best solution of the round before; differential evolution never loses its best member, so a later round can only lower the total of a candidate. A screened candidate whose total is close to that of a full fit is therefore not excluded: it might win if it were refined too (run the search again with more candidates refined, or enter its period in the table and run <em>Prefit + ML</em>).</p>
 <p><strong>4. Refinement: Quick or Thorough.</strong> The best candidates are then fitted more carefully. The choice <em>Perturber search</em> under <em>Data and run settings</em> decides how:</p>
 <table>
 <thead>
@@ -8595,7 +8595,7 @@ twice the frequency resolution (but at least 0.1 % of <mjx-container class="Math
 <ol>
 <li>A grid over the mutual inclination i_mut and the tilt direction psi. For the default maximum of 15 degrees, i_mut takes the values 1.5, 4.5, 7.5, 10.5 and 13.5 degrees (centres of 5 equal intervals; one more per 3 degrees with a larger maximum). psi takes 8 directions, -180, -135, ..., 135 degrees. That makes 40 grid points.</li>
 <li>Per grid point, 2 short prefits (2 seeds, the same small eccentricity box as the screening) with the orientation fixed at that point.</li>
-<li>A full prefit with the orientation free (within the bounds), whose population is seeded with the 3 best grid solutions.</li>
+<li>A full prefit with the orientation free (within the bounds), whose population is seeded with the 3 best grid solutions and with the screening solution of the candidate.</li>
 </ol>
 <p>A candidate that ranked only second or third in the screening (with the wrong orientation) can therefore still win. The winner of all candidates then gets the maximum-likelihood fit.</p>
 <p><em>Which to choose?</em> Use <strong>Thorough</strong> when you want the perturber itself: its mass, its orbit, a start for the light-curve fit or the MCMC. Use <strong>Quick</strong> for a first look, or when a resonance and a period are all you need. The run times grow with the number of mid-times and planets, and roughly with 1 / <em>Processes</em>; leave the computer on (and, under WSL, the terminal open) during a <em>Thorough</em> search.</p>
@@ -8636,7 +8636,7 @@ twice the frequency resolution (but at least 0.1 % of <mjx-container class="Math
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=17834c4f">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=d4d14ff6">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8710,7 +8710,7 @@ A shift above 0.3 <mjx-container class="MathJax CtxtMenu_Attached_0" jax="SVG" t
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=ae4949ab">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=77d280e7">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -8752,7 +8752,7 @@ python photodyn_cloud.py import results_output_ttv_mcmc.zip WORK_FOLDER</code></
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=6ef30c11">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=ee781de4">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>
@@ -9018,7 +9018,7 @@ with <mjx-container class="MathJax CtxtMenu_Attached_0" jax="SVG" tabindex="0" c
 </div>
 </div>
 </div>
-<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=8e1b81e2">
+<div class="jp-Cell jp-MarkdownCell jp-Notebook-cell" id="cell-id=0cf3d605">
 <div class="jp-Cell-inputWrapper" tabindex="0">
 <div class="jp-Collapser jp-InputCollapser jp-Cell-inputCollapser">
 </div>

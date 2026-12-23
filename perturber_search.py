@@ -391,7 +391,7 @@ def main():
         with ThreadPoolExecutor(len(todo)) as ex:
             futs = [ex.submit(run_candidate, a.config, cfg, a.perturber,
                               {k: r[k] for k in ("resonance", "side", "sign", "P", "window", "ratio", "S")},
-                              i, a.outdir, a, "refine", per) for i, r in enumerate(todo)]
+                              i, a.outdir, a, "refine", per, None, _start_of(r)) for i, r in enumerate(todo)]
             refined = [f.result() for f in futs]
         for r in refined:
             r["stage"] = "refined"
@@ -537,7 +537,7 @@ def geometry_search(a, cfg, pert_cfg, cand, k):
     if not good:
         print("  no grid point gave a solution")
         return dict(cd, total=None, _from=cand)
-    init = [os.path.join(g["outdir"], "prefit_start.json") for g in good[:a.grid_best]]
+    init = [os.path.join(g["outdir"], "prefit_start.json") for g in good[:a.grid_best]] + _start_of(cand)
     print(f"  best grid points: " + "; ".join(f"i_mut {g['grid_point'][0]:.1f}, psi {g['grid_point'][1]:.0f}: "
                                               f"{g['total']:.1f}" for g in good[:a.grid_best]))
     print(f"  full prefit with free geometry (popsize {a.refine_popsize}, {a.refine_maxiter} generations), seeded "
@@ -557,6 +557,14 @@ def geometry_search(a, cfg, pert_cfg, cand, k):
 
 RES_COLORS = {"2:1": "#1f77b4", "3:2": "#d62728", "4:3": "#2ca02c", "5:4": "#9467bd", "3:1": "#ff7f0e",
               "5:3": "#8c564b"}
+
+
+def _start_of(r):
+    """The start file of an earlier fit of candidate r (its best screening seed), as a member of the population of
+    the next, fuller fit: differential evolution keeps its best member, so a refinement or geometry fit can never end
+    worse than the screening of the same candidate."""
+    f = os.path.join(r.get("outdir") or "", "prefit_start.json")
+    return [os.path.abspath(f)] if r.get("outdir") and os.path.isfile(f) else []
 
 
 def _model_oc(r, P, T0, t_end):
@@ -591,8 +599,8 @@ def plot_search(a, cfg, tr, d, sig, P, T0, ok, screened, S_list, pert, n_show=12
     mb = [float(v) for v in pert.get("mass_bounds") or []]
     failed = [r for r in screened if r.get("total") is None]
     rows = ok[:n_show]
-    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(14, 4.6 + 0.34 * len(rows)),
-                                   gridspec_kw=dict(height_ratios=[0.9 + 0.09 * len(rows), 2.2], hspace=0.38))
+    fig, (ax1, ax2) = plt.subplots(2, 1, figsize=(14, 5.6 + 0.34 * len(rows)),
+                                   gridspec_kw=dict(height_ratios=[1.3 + 0.09 * len(rows), 2.2], hspace=0.5))
 
     # which ranks get an O-C model in (b): the three best different candidates
     model_rank, seen = {}, set()
@@ -646,12 +654,13 @@ def plot_search(a, cfg, tr, d, sig, P, T0, ok, screened, S_list, pert, n_show=12
         title += f"; no valid solution for {len(failed)}: " + ", ".join(sorted({f"{r['resonance']} {r['side']}"
                                                                               for r in failed}))
     ax1.set_title(title, loc="left", fontsize=10)
-    ax1.legend(handles=[Patch(color=FULL_FIT, label="FULL FIT: refined / orientation searched (reliable total)"),
+    ax1.legend(handles=[Patch(color=FULL_FIT, label="FULL FIT: refined or orientation searched"),
                         Patch(facecolor="white", edgecolor="0.55", hatch="////", ls="--",
-                              label="screening: short fit only (total can still go down)"),
+                              label="screening: short fit, total can still go down"),
                         Patch(color=WARN, label="red text: warning"),
                         Patch(color=MODEL_COLORS[0], label="coloured name: model shown in (b)")],
-               fontsize=8, loc="upper right", frameon=True)
+               fontsize=8, ncol=2, loc="upper right", bbox_to_anchor=(-0.01, -0.02), frameon=False,
+               handlelength=1.6, columnspacing=1.2)     # under the columns of labels: never over the bars
     ax1.spines[["top", "right"]].set_visible(False)
 
     # (b) O-C with the models of the three best (different) candidates, two years beyond the data
@@ -675,7 +684,7 @@ def plot_search(a, cfg, tr, d, sig, P, T0, ok, screened, S_list, pert, n_show=12
     ax2.set_ylabel(f"O-C of {tr} [h]")
     ax2.set_title(f"(b) O-C of {tr} against the linear ephemeris (P = {P:.6f} d), with the models of the three "
                   "best candidates", loc="left", fontsize=10)
-    ax2.legend(fontsize=8.5, loc="upper center", bbox_to_anchor=(0.5, -0.13), ncol=4, frameon=False)
+    ax2.legend(fontsize=8.5, loc="upper center", bbox_to_anchor=(0.5, -0.17), ncol=4, frameon=False)
     ax2.spines[["top", "right"]].set_visible(False)
     p1, p2 = ax1.get_position(), ax2.get_position()      # room for the labels of (a); (b) uses the full width
     ax1.set_position([0.43, p1.y0, 0.97 - 0.43, p1.height])
